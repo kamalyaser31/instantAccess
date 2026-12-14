@@ -49,6 +49,8 @@ ERROR_ELEVATION_REQUIRED = 740
 ERROR_NO_ASSOCIATION = 1155
 ERROR_CANCELLED = 1223
 CONTEXT_TIMEOUT_SECONDS = 5
+# Closing/attaching punctuation that should not get an automatic leading space when chaining snippets.
+_NO_LEADING_SPACE_CHARS = frozenset(".,;:!?)]}،؛؟»”’")
 
 
 def _isCancelled(cancelEvent):
@@ -539,7 +541,13 @@ def _resolveTextSnippet(action, context=None, prependChainSpace=False):
 	snippet, newlineHotkey = formatSnippetForTarget(
 		snippet, context=context, textAction=normalizedAction
 	)
-	if normalizedAction != "copy" and prependChainSpace and snippet and not snippet[0].isspace():
+	if (
+		normalizedAction != "copy"
+		and prependChainSpace
+		and snippet
+		and not snippet[0].isspace()
+		and snippet[0] not in _NO_LEADING_SPACE_CHARS
+	):
 		snippet = " " + snippet
 	return snippet, newlineHotkey, normalizedAction
 
@@ -764,7 +772,7 @@ def executeInstantItem(item, cancelEvent=None, context=None, chainState=None):
 				if success:
 					prependChainSpace = False
 					brokeChain = False
-			elif actionType != "TextSnippets":
+			elif actionType != "TextSnippets" and success:
 				prependChainSpace = False
 				brokeChain = True
 				if chainTracker is not None:

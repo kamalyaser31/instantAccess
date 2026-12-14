@@ -58,6 +58,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		self._resetBrowseState()
 		self._keepLayerOpen = False
 		self._chainState = None
+		self._layerAppName = ""
 		self.previousAppName = ""
 		if globalVars.appArgs.secure:
 			self.clearGestureBindings()
@@ -103,6 +104,10 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		appName = (getattr(obj.appModule, "appName", "") or "").strip().lower()
 		if appName and appName != "nvda":
 			self.previousAppName = appName
+			layerApp = getattr(self, "_layerAppName", "")
+			if getattr(self, "instantMode", False) and layerApp and appName != layerApp:
+				# Switching to another window closes an open layer so it never traps typing silently.
+				self.deactivateInstantMode(speak=True)
 		nextHandler()
 
 	def getPreviousAppName(self):
@@ -232,6 +237,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		if self.loadedCommandCount <= 0:
 			self.instantMode = False
 			self._chainState = None
+			self._layerAppName = ""
 			self.clearGestureBindings()
 			bindings = {gesture: "toggleInstantMode" for gesture in self.getToggleGestures()}
 			for gesture in self.getReportAppNameGestures():
@@ -243,6 +249,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			return
 		self.instantMode = True
 		self._chainState = {"hasInserted": False, "endedWithSpace": False}
+		self._layerAppName = self.getCurrentAppName()
 		self._layerBindings = {gestureKey(g): name for g, name in instantGestures.items() if gestureKey(g)}
 		self.clearGestureBindings()
 		self.bindGestures(instantGestures)
@@ -261,6 +268,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			return
 		self.instantMode = False
 		self._chainState = None
+		self._layerAppName = ""
 		self._layerBindings = {}
 		self._resetBrowseState()
 		self.clearGestureBindings()
@@ -302,6 +310,11 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 	def script_toggleInstantMode(self, gesture):
 		if not self._enabled:
 			return
+		if self.instantMode:
+			if hasattr(self, "executionQueue") and self.executionQueue.isBusy():
+				self.executionQueue.cancelCurrent()
+			self.deactivateInstantMode()
+			return
 		if hasattr(self, "executionQueue") and self.executionQueue.isBusy():
 			self.executionQueue.cancelCurrent()
 			if self.isAdvancedVerbosity():
@@ -310,10 +323,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 				# Translators: Announced when NVDA+E stops a running item.
 				ui.message(_("Cancelled"))
 			return
-		if self.instantMode:
-			self.deactivateInstantMode()
-		else:
-			self.activateInstantMode()
+		self.activateInstantMode()
 
 	def script_exitInstantMode(self, gesture):
 		self.deactivateInstantMode()

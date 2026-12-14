@@ -423,6 +423,37 @@ class BrowseLayerTests(unittest.TestCase):
 		self.press(instance, "browseActivate")
 		self.assertTrue(instance.instantMode)
 
+	def test_toggle_closes_open_layer_immediately_even_when_busy_and_foreground_switch_closes_layer(self):
+		first = storedItem("Greeting", "kb:a")
+		first["keepLayerOpen"] = True
+		instance = self.makePlugin([first])
+		instance.executionQueue.isBusy.return_value = True
+
+		# Pressing NVDA+E while layer is open closes the layer on the first press and cancels busy work.
+		instance.script_toggleInstantMode(None)
+		self.assertFalse(instance.instantMode)
+		instance.executionQueue.cancelCurrent.assert_called_once()
+		self.assertEqual(self.messages[-1], "instant Access Off")
+
+		# Pressing NVDA+E when layer is closed and queue is busy announces Cancelled.
+		instance.executionQueue.cancelCurrent.reset_mock()
+		instance.script_toggleInstantMode(None)
+		self.assertFalse(instance.instantMode)
+		instance.executionQueue.cancelCurrent.assert_called_once()
+		self.assertEqual(self.messages[-1], "Cancelled")
+
+		# Foreground change to a different app auto-closes an open layer; same app keeps it open.
+		instance.executionQueue.isBusy.return_value = False
+		instance.getCurrentAppName = Mock(return_value="notepad")
+		instance.activateInstantMode(speak=False)
+		self.assertTrue(instance.instantMode)
+		nextHandler = Mock()
+		instance.event_foreground(types.SimpleNamespace(appModule=types.SimpleNamespace(appName="notepad")), nextHandler)
+		self.assertTrue(instance.instantMode)
+		instance.event_foreground(types.SimpleNamespace(appModule=types.SimpleNamespace(appName="chrome")), nextHandler)
+		self.assertFalse(instance.instantMode)
+		self.assertEqual(self.messages[-1], "instant Access Off")
+
 
 if __name__ == "__main__":
 	unittest.main()

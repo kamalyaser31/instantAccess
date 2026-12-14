@@ -744,7 +744,7 @@ msgstr "notepad, winword"
 #. Translators: Button that picks a running or installed app name for app restriction.
 #: addon\globalPlugins\core\item_dialog.py:932
 msgid "Choose a&pp…"
-msgstr "اختيار &تطبيق…"
+msgstr "اختيار ت&طبيق…"
 
 #. Translators: Label of the shortcut button. {gesture} is the shortcut, for example g.
 #: addon\globalPlugins\core\item_dialog.py:969

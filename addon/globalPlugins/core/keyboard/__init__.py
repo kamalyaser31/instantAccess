@@ -21,9 +21,9 @@ except Exception:
 from . import _winkeyboard as _os_keyboard
 from ._canonical_names import normalize_name, sided_modifiers
 
-# Matches NVDA's KeyboardInputGesture._INJECTION_WAIT_TIMEOUT (10ms) so winInputHook
-# consumes injected events before ignoreInjected resets to False.
-_INJECTION_SETTLE_SECONDS = 0.01
+# Exceeds NVDA's KeyboardInputGesture._INJECTION_WAIT_TIMEOUT (10ms) to give winInputHook
+# extra headroom under CPU load before ignoreInjected resets to False.
+_INJECTION_SETTLE_SECONDS = 0.02
 
 
 def _should_wait_for_hook():

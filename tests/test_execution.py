@@ -981,7 +981,30 @@ class ExecutionTests(unittest.TestCase):
 				)
 			)
 			self.assertTrue(ex.executeInstantItem(snippetItem("سطر جديد"), chainState=chainState))
+			# Attaching punctuation does not get a stray leading space.
+			self.assertTrue(ex.executeInstantItem(snippetItem("."), chainState=chainState))
+			self.assertTrue(ex.executeInstantItem(snippetItem("، ومرحباً"), chainState=chainState))
+			# A failed non-text action does not break the chain.
+			with patch.object(ex.os.path, "exists", return_value=False):
+				self.assertFalse(
+					ex.executeInstantItem(
+						{"actions": [{"type": "Folders", "path": r"C:\missing"}]},
+						chainState=chainState,
+					)
+				)
+			self.assertTrue(ex.executeInstantItem(snippetItem("بكم"), chainState=chainState))
 		self.assertEqual(
 			pasted,
-			["السلام عليكم", " بسم الله", " ورحمة الله ", "وبركاته", "copied", " تابع", "سطر جديد"],
+			[
+				"السلام عليكم",
+				" بسم الله",
+				" ورحمة الله ",
+				"وبركاته",
+				"copied",
+				" تابع",
+				"سطر جديد",
+				".",
+				"، ومرحباً",
+				" بكم",
+			],
 		)

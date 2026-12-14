@@ -262,7 +262,7 @@
 
 قد تُظهر هذه الأسطر أسماء عناصرك ومسارات ملفاتك، فاقرأها قبل نشرها.
 
-وتجد تغييرات كل إصدار في [سجل التغييرات](https://github.com/kamalyaser31/instantAccess/blob/main/changelog.md).
+وتجد تغييرات كل إصدار في [سجل التغييرات](changelog.html) (أو على [GitHub](https://github.com/kamalyaser31/instantAccess/blob/main/addon/doc/ar/changelog.md)).
 
 ## للمطورين
 
