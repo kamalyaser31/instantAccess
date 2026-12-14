@@ -234,7 +234,7 @@ class BrowseLayerTests(unittest.TestCase):
 		self.press(instance, "browseActivate")
 		instance.executionQueue.submit.assert_not_called()
 		self.assertTrue(instance.instantMode)
-		self.assertEqual(self.messages[-1], "This gesture has no command assigned.")
+		self.assertEqual(self.messages[-1], "No item selected.")
 
 	def test_unassigned_and_other_app_keys_announce_and_keep_layer_open(self):
 		instance = self.makePlugin([storedItem("Word only", "kb:w", "winword")])
@@ -289,6 +289,33 @@ class BrowseLayerTests(unittest.TestCase):
 			script(arabicGesture)
 		instance.executionQueue.submit.assert_called_once()
 		self.assertEqual(instance.executionQueue.submit.call_args.args[0]["name"], "Semicolon")
+
+	def test_validate_gesture_name_is_layout_independent(self):
+		import auditcore.gestures as gestures
+
+		for valid in ("a", "control+shift+s", ";", "control+[", "control++", "+", "f12", "numLockNumpad1"):
+			with self.subTest(valid=valid):
+				self.assertTrue(gestures.validateGestureName(valid))
+		for invalid in ("", "control", "control+", "control+control+a", "badmod+a", "a b"):
+			with self.subTest(invalid=invalid):
+				self.assertFalse(gestures.validateGestureName(invalid))
+
+	def test_physical_key_matches_remapped_toggle_gesture_inside_layer(self):
+		instance = self.makePlugin([storedItem("One", "kb:1")])
+		instance._getGesturesForScript = (
+			lambda desc, fallback: ["kb:;"] if "Toggle" in desc else fallback
+		)
+		instance.activateInstantMode(speak=False)
+		arabicToggle = types.SimpleNamespace(
+			identifiers=["kb:ك"],
+			normalizedIdentifiers=["kb:ك"],
+			vkCode=0xBA,
+			isExtended=False,
+			modifierNames=[],
+		)
+		with patch.object(globalPluginHandler.GlobalPlugin, "getScript", lambda self, g: None):
+			instance.getScript(arabicToggle)(arabicToggle)
+		self.assertFalse(instance.instantMode)
 
 	def test_other_app_item_on_browse_key_falls_back_to_browsing(self):
 		instance = self.makePlugin(

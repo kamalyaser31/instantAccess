@@ -3,7 +3,6 @@
 from logHandler import log
 
 import inputCore
-import keyboardHandler
 import re
 import wx
 
@@ -21,6 +20,25 @@ _OEM_VK_NAMES = {
 	0xC0: "`", 0xDB: "[", 0xDC: "\\", 0xDD: "]", 0xDE: "'",
 }
 _MODIFIER_VKS = frozenset({0x10, 0x11, 0x12, 0x5B, 0x5C, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5})
+_VALID_MODIFIER_NAMES = frozenset(
+	{
+		"control", "ctrl", "alt", "shift", "windows", "nvda",
+		"leftcontrol", "rightcontrol", "leftalt", "rightalt",
+		"leftshift", "rightshift", "leftwindows", "rightwindows",
+	}
+)
+_KNOWN_SPECIAL_KEYS = frozenset(
+	{
+		"enter", "escape", "space", "tab", "backspace", "delete", "insert",
+		"home", "end", "pageup", "pagedown", "leftarrow", "rightarrow", "uparrow", "downarrow",
+		"numpadplus", "numpadminus", "numpadmultiply", "numpaddivide", "numpaddecimal",
+		"numpadenter", "numpadinsert", "numpaddelete", "plus", "applications", "printscreen",
+		"pause", "capslock", "numlock", "scrolllock",
+	}
+	| {f"f{n}" for n in range(1, 25)}
+	| {f"numpad{d}" for d in range(10)}
+	| {f"numlocknumpad{d}" for d in range(10)}
+)
 
 
 # Captured key names that the keyboard library spells differently.
@@ -129,13 +147,28 @@ def getAddonGestures(scriptDescription, fallback):
 
 
 def validateGestureName(gestureName):
-	if not gestureName:
+	"""Validate a gesture name independently of the active Windows keyboard layout."""
+	raw = (gestureName or "").strip()
+	if not raw:
 		return False
-	try:
-		keyboardHandler.KeyboardInputGesture.fromName(gestureName)
-		return True
-	except Exception:
+	if raw == "+":
+		parts = ["plus"]
+	elif raw.endswith("++"):
+		parts = raw[:-2].split("+") + ["plus"]
+	else:
+		parts = raw.split("+")
+	parts = [part.lower() for part in parts]
+	if not parts or any(not part or any(ch.isspace() for ch in part) for part in parts):
 		return False
+	modifiers, mainKey = parts[:-1], parts[-1]
+	if any(mod not in _VALID_MODIFIER_NAMES for mod in modifiers) or len(set(modifiers)) != len(modifiers):
+		return False
+	if mainKey in _VALID_MODIFIER_NAMES:
+		return False
+	if len(mainKey) == 1:
+		return mainKey.isprintable() and not mainKey.isspace()
+	byName = getattr(vkCodes, "byName", None) or {}
+	return mainKey in _KNOWN_SPECIAL_KEYS or mainKey in byName
 
 
 def keyNameFromVirtualKey(vkCode, isExtended=False):

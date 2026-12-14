@@ -14,14 +14,16 @@ import ui
 import webbrowser
 import wx
 
-from .constants import DEFAULT_TEXT_SNIPPET_ACTION
+from .constants import LEGACY_TEXT_SNIPPET_ACTION
 from .nvda_commands import executeNvdaCommand
 from .timing import parseDelay
 from .placeholders import (
+	actionNeedsCaretNeighbors,
 	applyDateBoundarySpacing,
 	captureContextSnapshot,
 	findOnPath,
 	formatSnippetForTarget,
+	getCaretNeighbors,
 	itemNeedsContext,
 	substitutePlaceholders,
 	validateItemContext,
@@ -60,6 +62,32 @@ def _wait(delay, cancelEvent=None):
 	if delay:
 		time.sleep(delay)
 	return True
+
+
+def _runOnGuiThread(func, *args, cancelEvent=None, timeout=CONTEXT_TIMEOUT_SECONDS):
+	"""Execute *func* on the GUI thread and return its result, propagating any exception."""
+	if wx.IsMainThread():
+		return func(*args)
+	done = threading.Event()
+	outcome = []
+	failure = []
+
+	def invoke():
+		try:
+			outcome.append(func(*args))
+		except Exception as exc:
+			failure.append(exc)
+		finally:
+			done.set()
+
+	wx.CallAfter(invoke)
+	deadline = time.monotonic() + timeout
+	while not done.wait(0.05):
+		if _isCancelled(cancelEvent) or time.monotonic() >= deadline:
+			raise TimeoutError("Timed out waiting for GUI thread")
+	if failure:
+		raise failure[0]
+	return outcome[0]
 
 
 def _captureContextOnMainThread(cancelEvent, item=None, timeout=CONTEXT_TIMEOUT_SECONDS):
@@ -248,16 +276,17 @@ def queueMessage(message):
 
 
 def setClipboardText(text):
-	"""Copy text to the clipboard with NVDA's API, retrying briefly on transient lock contention."""
-	for attempt in range(CLIPBOARD_RETRY_COUNT):
+	"""Copy text to the clipboard on the GUI thread; retries only when called off the main thread."""
+	attempts = 1 if wx.IsMainThread() else CLIPBOARD_RETRY_COUNT
+	for attempt in range(attempts):
 		try:
-			if api.copyToClip(text, notify=False):
+			if _runOnGuiThread(lambda: api.copyToClip(text, notify=False)):
 				return True
 		except Exception as e:
-			if attempt == CLIPBOARD_RETRY_COUNT - 1:
+			if attempt == attempts - 1:
 				log.error("instantAccess: Error setting clipboard text: %s", e)
 				return False
-		if attempt < CLIPBOARD_RETRY_COUNT - 1:
+		if attempt < attempts - 1:
 			time.sleep(CLIPBOARD_RETRY_DELAY_SECONDS)
 	return False
 
@@ -275,10 +304,11 @@ def suppressModifierMenu():
 def _formatOsErrorReason(exc):
 	"""Return a concise, spoken reason for a Windows or OS launch error."""
 	winerror = getattr(exc, "winerror", None)
+	# Translators: Short failure reason spoken when a path or target does not exist.
+	notFoundReason = _("the path does not exist")
 	reasons = {
-		# Translators: Short failure reason spoken when a path or target does not exist.
-		ERROR_FILE_NOT_FOUND: _("the path does not exist"),
-		ERROR_PATH_NOT_FOUND: _("the path does not exist"),
+		ERROR_FILE_NOT_FOUND: notFoundReason,
+		ERROR_PATH_NOT_FOUND: notFoundReason,
 		# Translators: Short failure reason spoken when Windows denies access.
 		ERROR_ACCESS_DENIED: _("access denied"),
 		# Translators: Short failure reason spoken when a program requires administrator rights.
@@ -329,11 +359,12 @@ def addRecordedKeystroke(lines, keystroke):
 
 
 def _getClipboardText():
-	for attempt in range(CLIPBOARD_RETRY_COUNT):
+	attempts = 1 if wx.IsMainThread() else CLIPBOARD_RETRY_COUNT
+	for attempt in range(attempts):
 		try:
-			return api.getClipData()
+			return _runOnGuiThread(api.getClipData)
 		except Exception as e:
-			if attempt == CLIPBOARD_RETRY_COUNT - 1:
+			if attempt == attempts - 1:
 				# The clipboard holds no text, which is normal for an image or an empty clipboard.
 				log.debugWarning("instantAccess: No clipboard text to restore: %s", e)
 				return ""
@@ -344,7 +375,9 @@ def _getClipboardText():
 def _executeTextSnippet(action, text, cancelEvent=None, newlineHotkey="\n"):
 	"""Execute a text snippet action (paste, type, or copy). Returns True on success."""
 	text = text or ""
-	mode = (action.get("textAction", DEFAULT_TEXT_SNIPPET_ACTION) or DEFAULT_TEXT_SNIPPET_ACTION).strip().lower()
+	mode = (
+		action.get("textAction", LEGACY_TEXT_SNIPPET_ACTION) or LEGACY_TEXT_SNIPPET_ACTION
+	).strip().lower()
 	try:
 		typingDelay = parseDelay(action.get("typingDelay", 0.05))
 	except (ValueError, TypeError):
@@ -448,6 +481,7 @@ def _sendKeystrokeSequence(keys_text, pressDelay, cancelEvent=None):
 	Returns True on success, False on failure.
 	"""
 	pressDelay = parseDelay(pressDelay)
+	keyboard.wait_modifiers_released(cancel_event=cancelEvent)
 	lines = keys_text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
 	for raw_line in lines:
 		line = raw_line.strip()
@@ -482,7 +516,7 @@ def executeInstantAction(action, cancelEvent=None, context=None):
 	path = action.get("path", "")
 	arguments = action.get("arguments", "")
 	runAsAdmin = action.get("runAsAdmin", False)
-	textAction = action.get("textAction", DEFAULT_TEXT_SNIPPET_ACTION)
+	textAction = action.get("textAction", LEGACY_TEXT_SNIPPET_ACTION)
 	pressDelay = action.get("pressDelay", 0.05)
 
 	if itemType == "Websites":
@@ -512,7 +546,7 @@ def executeInstantAction(action, cancelEvent=None, context=None):
 
 	if itemType == "TextSnippets":
 		snippet = substitutePlaceholders(path, context=context, getClipboardFn=_getClipboardText, encoding="raw")
-		normalizedAction = (textAction or DEFAULT_TEXT_SNIPPET_ACTION).strip().lower()
+		normalizedAction = (textAction or LEGACY_TEXT_SNIPPET_ACTION).strip().lower()
 		if normalizedAction != "copy":
 			snippet = applyDateBoundarySpacing(path, snippet, context=context)
 		snippet, newlineHotkey = formatSnippetForTarget(
@@ -558,8 +592,12 @@ def executeInstantAction(action, cancelEvent=None, context=None):
 			return True
 		except Exception as e:
 			log.error("instantAccess: Error opening %s: %s", itemType, e)
-			# Translators: Announced when a folder or file could not be opened.
-			base = _("Error: Could not open the folder") if itemType == "Folders" else _("Error: Could not open the file")
+			if itemType == "Folders":
+				# Translators: Announced when a folder could not be opened.
+				base = _("Error: Could not open the folder")
+			else:
+				# Translators: Announced when a file could not be opened.
+				base = _("Error: Could not open the file")
 			_queueLaunchError(base, e)
 			return False
 
@@ -633,7 +671,15 @@ def executeInstantItem(item, cancelEvent=None, context=None):
 		try:
 			if not _wait(action.get("delay", 0.0), cancelEvent):
 				return False
-			success = executeInstantAction(action, cancelEvent, context=context)
+			actionContext = context
+			if index > 0 and actionNeedsCaretNeighbors(action):
+				refreshed = dict(context or {})
+				try:
+					refreshed.update(_runOnGuiThread(getCaretNeighbors, cancelEvent=cancelEvent))
+				except Exception:
+					pass
+				actionContext = refreshed
+			success = executeInstantAction(action, cancelEvent, context=actionContext)
 		except TimeoutError:
 			return False
 		except Exception:

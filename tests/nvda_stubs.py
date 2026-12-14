@@ -78,6 +78,8 @@ wx = stub(
 	EVT_LISTBOX_DCLICK=None,
 	EVT_BUTTON=None,
 	EVT_MENU=None,
+	EVT_ACTIVATE=None,
+	EVT_CLOSE=None,
 	EVT_WINDOW_DESTROY=None,
 	Menu=_StubMenu,
 	Button=lambda *a, **kw: Mock(),
@@ -118,6 +120,9 @@ class BasePlugin:
 		pass
 
 	def bindGestures(self, gestures):
+		pass
+
+	def terminate(self):
 		pass
 
 

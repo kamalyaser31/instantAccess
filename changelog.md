@@ -7,16 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
-- **Text snippets default to Paste**: New text snippets now default to **Paste** instead of **Type the text**; typing remains available and existing items keep their saved setting.
-- **Stay in Instant Access mode on unassigned keys**: Pressing a key with no item, or one restricted to another program, now tells you and keeps Instant Access mode open so you can press another key right away.
-- **Smarter dates and line breaks**: Inserting a text snippet starting or ending with `{date}` next to existing text adds a separating space automatically. Multi-line snippets turn line breaks into spaces in single-line fields, and **Type the text** uses `Shift+Enter` in messaging apps such as Telegram and WhatsApp.
+- **Text snippets default to Paste**: New text snippets created in the dialog now default to **Paste** instead of **Type the text**; typing remains available, and existing or legacy items without an explicit action keep **Type the text**.
+- **Stay in Instant Access mode on unassigned keys**: Pressing a key with no item, a key restricted to another program, or `Enter` before selecting an item while browsing now announces a clear message and keeps Instant Access mode open so you can press another key right away.
+- **Smarter dates and line breaks**: Inserting a text snippet starting or ending with `{date}` next to existing text (or replacing a selection) adds a separating space automatically. Multi-line snippets turn line breaks into spaces in single-line inputs, and **Type the text** uses `Shift+Enter` in messaging apps such as Telegram and WhatsApp (including the Store app).
 - **Clearer launch errors**: Failing to open a website, program, folder or file now speaks the specific reason (empty path, missing folder or program, access denied, administrator permission required, or no associated application).
 
 ### Fixed
-- **No stray shortcuts while typing or pasting**: Instant Access mode now closes before an item starts running, and keys injected by the add-on run inside NVDA's `ignoreInjection` context so they never trigger shortcuts or launch the browser.
-- **No stuck Ctrl key after pasting**: Clipboard paste now waits briefly for held modifiers, sends `Ctrl+V` atomically with `SendInput`, retries brief clipboard locks, and explicitly releases `Ctrl` if it stays logically pressed.
-- **Arabic and English keyboard layouts**: Shortcuts are captured and matched by physical key rather than the layout character, so letters and punctuation keys work the same under Arabic and English layouts.
-- **Windows key during keystroke recording**: Recording keystrokes with **Add keystroke** now blocks `Windows` and `Alt` presses from opening the Start menu or dialog menus and records `Windows` combinations cleanly.
+- **No stray shortcuts while typing or pasting**: Instant Access mode now closes before an item starts running, and keys injected by the add-on run safely inside NVDA's `ignoreInjection` context so they never trigger shortcuts, launch the browser, or leave `ignoreInjected` stuck on errors.
+- **No stuck Ctrl key after pasting**: Clipboard paste now runs clipboard access on NVDA's GUI thread, waits briefly for held modifiers (for keystrokes too), sends `Ctrl+V` atomically with `SendInput`, retries brief clipboard locks off the main thread, and releases stuck left/right `Ctrl` keys explicitly.
+- **Arabic and English keyboard layouts**: Shortcuts are validated, captured, and matched by physical key rather than the layout character (following standard US positions for punctuation keys), so letters and punctuation keys work the same under Arabic and English layouts.
+- **Windows key during keystroke recording and shortcut capture**: On NVDA 2025.1 and later, capturing shortcuts or recording keystrokes with **Add keystroke** blocks `Windows` and `Alt` presses from opening the Start menu or system shortcuts while the dialog is active and records `Windows` combinations cleanly.
 - **Keystrokes**: Right Ctrl and Right Alt are now sent as themselves, not as other keys, and keypad keys such as `numpad1` and `num 1` press the keypad key, not the number row. Keypad keys can now be recorded, and a shortcut taken from a keypad key gets the same name NVDA uses. Thanks to Cary Rowen.
 - **Website addresses**: An address with a port, such as `localhost:8080`, now opens. Before, it was not treated as a website address.
 - **Settings files**: A settings file saved by an editor that adds a hidden mark (BOM) at its start now loads and imports. Before, it was treated as damaged.

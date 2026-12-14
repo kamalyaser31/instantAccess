@@ -6,7 +6,7 @@ from .constants import (
 	ACTION_FIELDS,
 	ANNOUNCE_VALUES,
 	DEFAULT_SETTINGS,
-	DEFAULT_TEXT_SNIPPET_ACTION,
+	LEGACY_TEXT_SNIPPET_ACTION,
 	VERBOSITY_VALUES,
 )
 from .gestures import appNamesConflict, gestureKey
@@ -60,7 +60,7 @@ class ConfigManager:
 			"path": data[ACTION_FIELDS[itemType]],
 			"arguments": data.get("arguments", ""),
 			"runAsAdmin": data.get("runAsAdmin", False),
-			"textAction": data.get("action", DEFAULT_TEXT_SNIPPET_ACTION),
+			"textAction": data.get("action", LEGACY_TEXT_SNIPPET_ACTION),
 			"typingDelay": data.get("typingDelay", 0.05),
 			"commandLabel": data.get("commandLabel", ""),
 			"pressDelay": data.get("pressDelay", 0.05),
@@ -92,7 +92,7 @@ class ConfigManager:
 		elif itemType == "NvdaCommands":
 			data["commandLabel"] = action.get("commandLabel", "")
 		elif itemType == "TextSnippets":
-			data["action"] = (action.get("textAction", DEFAULT_TEXT_SNIPPET_ACTION) or "").strip().lower()
+			data["action"] = (action.get("textAction", LEGACY_TEXT_SNIPPET_ACTION) or "").strip().lower()
 			data["typingDelay"] = action.get("typingDelay", 0.05)
 		elif itemType == "Keystrokes":
 			data["pressDelay"] = action.get("pressDelay", 0.05)

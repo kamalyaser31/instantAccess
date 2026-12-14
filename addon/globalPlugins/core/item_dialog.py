@@ -1,4 +1,5 @@
 import os
+import threading
 
 import addonHandler
 import gui
@@ -14,8 +15,8 @@ from .constants import (
 	ANNOUNCE_LABELS,
 	ANNOUNCE_VALUES,
 	CONFIRM_CAPTION,
-	DEFAULT_TEXT_SNIPPET_ACTION,
 	ERROR_CAPTION,
+	LEGACY_TEXT_SNIPPET_ACTION,
 	RESERVED_GESTURES,
 	TEXT_SNIPPET_ACTION_LABELS,
 	TEXT_SNIPPET_ACTION_TO_LABEL,
@@ -76,8 +77,8 @@ def actionDetails(action, maxLength=50):
 		if itemType == "Keystrokes":
 			return firstLine
 		actionLabel = TEXT_SNIPPET_ACTION_TO_LABEL.get(
-			action.get("textAction", DEFAULT_TEXT_SNIPPET_ACTION),
-			TEXT_SNIPPET_ACTION_TO_LABEL[DEFAULT_TEXT_SNIPPET_ACTION],
+			action.get("textAction", LEGACY_TEXT_SNIPPET_ACTION),
+			TEXT_SNIPPET_ACTION_TO_LABEL[LEGACY_TEXT_SNIPPET_ACTION],
 		)
 		# Translators: Summary of a text snippet action, e.g. "Paste: Hello".
 		return _("{action}: {preview}").format(action=actionLabel, preview=firstLine)
@@ -129,7 +130,7 @@ def actionsNeedSwitchDelay(actions):
 		itemType = action.get("type", "")
 		if itemType == "Keystrokes":
 			return True
-		if itemType == "TextSnippets" and action.get("textAction", DEFAULT_TEXT_SNIPPET_ACTION) in ("type", "paste"):
+		if itemType == "TextSnippets" and action.get("textAction", LEGACY_TEXT_SNIPPET_ACTION) in ("type", "paste"):
 			return True
 	return False
 
@@ -143,7 +144,127 @@ def confirmSwitchDelay():
 	return gui.messageBox(msg, CONFIRM_CAPTION, wx.YES_NO | wx.ICON_QUESTION) == wx.YES
 
 
-class ShortcutCaptureDialog(wx.Dialog):
+_RAW_MODIFIER_VKS = {
+	0x11: "control", 0xA2: "control", 0xA3: "control",
+	0x12: "alt", 0xA4: "alt", 0xA5: "alt",
+	0x10: "shift", 0xA0: "shift", 0xA1: "shift",
+}
+_VK_ESCAPE = 0x1B
+_WIN_VKS = (0x5B, 0x5C)
+
+
+class _WinKeyCaptureMixin:
+	"""Shared thread-safe decide_handleRawKey hook blocking Win/Start leaks while a capture dialog is active."""
+
+	def _initWinKeyCapture(self):
+		self._hookLock = threading.Lock()
+		self._rawHookRegistered = False
+		self._closed = False
+		self._isActive = True
+		self._winPressed = False
+		self._winComboUsed = False
+		self._heldModVks = set()
+		self._heldWinKeys = set()
+		self.Bind(wx.EVT_ACTIVATE, self._onDialogActivate)
+		self.Bind(wx.EVT_CLOSE, self._onDialogClose)
+		self.Bind(wx.EVT_WINDOW_DESTROY, self._onDialogDestroy)
+		self._registerRawKeyHook()
+
+	def _registerRawKeyHook(self):
+		decider = getattr(inputCore, "decide_handleRawKey", None)
+		if decider and hasattr(decider, "register"):
+			with self._hookLock:
+				decider.register(self._onRawKeyDecision)
+				self._rawHookRegistered = True
+
+	def _unregisterRawKeyHook(self):
+		with self._hookLock:
+			self._closed = True
+			self._winPressed = False
+			self._winComboUsed = False
+			self._heldModVks.clear()
+			self._heldWinKeys.clear()
+			wasRegistered = self._rawHookRegistered
+			self._rawHookRegistered = False
+		if wasRegistered:
+			decider = getattr(inputCore, "decide_handleRawKey", None)
+			if decider and hasattr(decider, "unregister"):
+				decider.unregister(self._onRawKeyDecision)
+
+	def EndModal(self, retCode):
+		self._unregisterRawKeyHook()
+		super().EndModal(retCode)
+
+	def _onDialogActivate(self, event):
+		active = bool(event.GetActive())
+		with self._hookLock:
+			self._isActive = active
+			if not active:
+				self._winPressed = False
+				self._winComboUsed = False
+				self._heldModVks.clear()
+				self._heldWinKeys.clear()
+		event.Skip()
+
+	def _onDialogClose(self, event):
+		self._unregisterRawKeyHook()
+		event.Skip()
+
+	def _onDialogDestroy(self, event):
+		if event.GetEventObject() is self:
+			self._unregisterRawKeyHook()
+		event.Skip()
+
+	def _onRawKeyDecision(self, vkCode=0, extended=False, pressed=True, injected=False, **_unused):
+		if injected:
+			return True
+		with self._hookLock:
+			if self._closed or not self._isActive:
+				return True
+			if vkCode == _VK_ESCAPE and pressed:
+				self._winPressed = False
+				self._heldWinKeys.clear()
+				return True
+			if vkCode in _RAW_MODIFIER_VKS:
+				(self._heldModVks.add if pressed else self._heldModVks.discard)(vkCode)
+				return True
+			if vkCode in _WIN_VKS:
+				if pressed and not self._winPressed:
+					self._winPressed = True
+					self._winComboUsed = False
+				elif not pressed:
+					tapped = self._winPressed and not self._winComboUsed
+					self._winPressed = False
+					self._winComboUsed = False
+					self._heldWinKeys.clear()
+					if tapped:
+						wx.CallAfter(self._onWinTapCaptured)
+				return False
+			if not self._winPressed:
+				return True
+			if not pressed:
+				self._heldWinKeys.discard(vkCode)
+				return False
+			if vkCode in self._heldWinKeys:
+				return False
+			self._heldWinKeys.add(vkCode)
+			self._winComboUsed = True
+			mainKey = keyNameFromVirtualKey(vkCode, extended)
+			if mainKey:
+				activeMods = {_RAW_MODIFIER_VKS[vk] for vk in self._heldModVks}
+				orderedMods = [m for m in ("control", "alt", "shift") if m in activeMods] + ["windows"]
+				combo = "+".join(orderedMods + [mainKey])
+				wx.CallAfter(self._onWinComboCaptured, combo, activeMods)
+			return False
+
+	def _onWinTapCaptured(self):
+		return
+
+	def _onWinComboCaptured(self, combo, activeMods):
+		return
+
+
+class ShortcutCaptureDialog(_WinKeyCaptureMixin, wx.Dialog):
 	def __init__(self, parent):
 		# Translators: Title of the dialog that captures an item's shortcut.
 		wx.Dialog.__init__(self, parent, title=_("Set shortcut"), style=wx.DEFAULT_DIALOG_STYLE)
@@ -154,7 +275,14 @@ class ShortcutCaptureDialog(wx.Dialog):
 		mainSizer.Add(label, 0, wx.ALL, 10)
 		self.SetSizerAndFit(mainSizer)
 		self.Bind(wx.EVT_CHAR_HOOK, self.onKeyPress)
+		self._initWinKeyCapture()
 		self.CentreOnScreen()
+
+	def _onWinComboCaptured(self, combo, activeMods):
+		if self._closed:
+			return
+		self.gestureName = combo
+		self.EndModal(wx.ID_OK)
 
 	def onKeyPress(self, event):
 		if event.GetKeyCode() == wx.WXK_ESCAPE:
@@ -169,14 +297,7 @@ class ShortcutCaptureDialog(wx.Dialog):
 		self.EndModal(wx.ID_OK)
 
 
-_RAW_MODIFIER_VKS = {
-	0x11: "control", 0xA2: "control", 0xA3: "control",
-	0x12: "alt", 0xA4: "alt", 0xA5: "alt",
-	0x10: "shift", 0xA0: "shift", 0xA1: "shift",
-}
-
-
-class KeystrokeRecordDialog(wx.Dialog):
+class KeystrokeRecordDialog(_WinKeyCaptureMixin, wx.Dialog):
 	"""Records keys as keystroke lines until Escape without leaking presses to Start or UI buttons."""
 
 	def __init__(self, parent):
@@ -185,75 +306,34 @@ class KeystrokeRecordDialog(wx.Dialog):
 		self.lines = []
 		# A modifier pressed alone; whether it was alone is known only at the next key.
 		self._pendingModifier = ""
-		self._rawHookRegistered = False
-		self._closed = False
-		self._winPressed = False
-		self._winComboUsed = False
-		self._heldRawModifiers = set()
 		mainSizer = wx.BoxSizer(wx.VERTICAL)
 		# Translators: Instruction in the dialog that records keys for a keystrokes action.
 		label = wx.StaticText(self, wx.ID_ANY, _("Press the keys to record. Escape finishes."))
 		mainSizer.Add(label, 0, wx.ALL, 10)
 		self.SetSizerAndFit(mainSizer)
 		self.Bind(wx.EVT_CHAR_HOOK, self.onKeyDown)
-		self.Bind(wx.EVT_WINDOW_DESTROY, self._onDestroy)
-		self._registerRawKeyHook()
+		self._initWinKeyCapture()
 		self.CentreOnScreen()
 
-	def _registerRawKeyHook(self):
-		decider = getattr(inputCore, "decide_handleRawKey", None)
-		if decider and hasattr(decider, "register"):
-			decider.register(self._onRawKeyDecision)
-			self._rawHookRegistered = True
+	def _recordFromRawHook(self, keystroke, activeMods):
+		if self._closed:
+			return
+		spoken = []
+		pending = self._pendingModifier
+		self._pendingModifier = ""
+		# Flush a previously tapped standalone modifier before the new combo; drop it if it joined this combo.
+		if pending and pending not in activeMods:
+			spoken.append(self._record(pending))
+		spoken.append(self._record(keystroke))
+		spoken = [text for text in spoken if text]
+		if spoken:
+			ui.message(", ".join(spoken))
 
-	def _unregisterRawKeyHook(self):
-		self._closed = True
-		if self._rawHookRegistered:
-			decider = getattr(inputCore, "decide_handleRawKey", None)
-			if decider and hasattr(decider, "unregister"):
-				decider.unregister(self._onRawKeyDecision)
-			self._rawHookRegistered = False
+	def _onWinTapCaptured(self):
+		self._recordFromRawHook("windows", set())
 
-	def EndModal(self, retCode):
-		self._unregisterRawKeyHook()
-		super().EndModal(retCode)
-
-	def _onDestroy(self, event):
-		if event.GetEventObject() is self:
-			self._unregisterRawKeyHook()
-		event.Skip()
-
-	def _onRawKeyDecision(self, vkCode=0, extended=False, pressed=True, injected=False, **_unused):
-		"""Block Windows-key presses from opening Start while recording."""
-		if injected or self._closed:
-			return True
-		if vkCode in _RAW_MODIFIER_VKS:
-			(self._heldRawModifiers.add if pressed else self._heldRawModifiers.discard)(_RAW_MODIFIER_VKS[vkCode])
-			return True
-		if vkCode in (0x5B, 0x5C):
-			if pressed and not self._winPressed:
-				self._winPressed, self._winComboUsed = True, False
-			elif not pressed:
-				tapped = not self._winComboUsed
-				self._winPressed = self._winComboUsed = False
-				if tapped:
-					wx.CallAfter(self._recordAndSpeak, "windows")
-			return False
-		if self._winPressed:
-			if pressed:
-				self._winComboUsed = True
-				mainKey = keyNameFromVirtualKey(vkCode, extended)
-				if mainKey:
-					mods = [m for m in ("control", "alt", "shift") if m in self._heldRawModifiers] + ["windows"]
-					wx.CallAfter(self._recordAndSpeak, gestureToKeystroke("+".join(mods + [mainKey])))
-			return False
-		return True
-
-	def _recordAndSpeak(self, keystroke):
-		if not self._closed:
-			spoken = self._record(keystroke)
-			if spoken:
-				ui.message(spoken)
+	def _onWinComboCaptured(self, combo, activeMods):
+		self._recordFromRawHook(gestureToKeystroke(combo), activeMods)
 
 	def onKeyDown(self, event):
 		keyCode = event.GetKeyCode()
@@ -440,7 +520,7 @@ class InstantAccessActionDialog(wx.Dialog):
 			self.snippetCtrl.SetValue(action.get("path", ""))
 		else:
 			self.snippetCtrl.SetValue("")
-		actionValue = (action.get("textAction", TEXT_SNIPPET_ACTION_VALUES[0]) or "").strip().lower()
+		actionValue = (action.get("textAction", LEGACY_TEXT_SNIPPET_ACTION) or "").strip().lower()
 		if actionValue in TEXT_SNIPPET_ACTION_VALUES:
 			self.snippetActionChoice.SetSelection(TEXT_SNIPPET_ACTION_VALUES.index(actionValue))
 		if itemType == "Keystrokes":
@@ -545,12 +625,15 @@ class InstantAccessActionDialog(wx.Dialog):
 
 	def onAddKeystroke(self, event):
 		dialog = KeystrokeRecordDialog(self)
-		if dialog.ShowModal() == wx.ID_OK and dialog.lines:
-			text = self.snippetCtrl.GetValue()
-			if text and not text.endswith("\n"):
-				text += "\n"
-			self.snippetCtrl.SetValue(text + "\n".join(dialog.lines))
-		dialog.Destroy()
+		try:
+			if dialog.ShowModal() == wx.ID_OK and dialog.lines:
+				text = self.snippetCtrl.GetValue()
+				if text and not text.endswith("\n"):
+					text += "\n"
+				self.snippetCtrl.SetValue(text + "\n".join(dialog.lines))
+		finally:
+			dialog._unregisterRawKeyHook()
+			dialog.Destroy()
 
 	def onSelectCommand(self, event):
 		dialog = NvdaCommandPickerDialog(self, selectedCommandId=self.selectedCommandId)
@@ -948,28 +1031,29 @@ class InstantAccessItemDialog(wx.Dialog):
 
 	def onSetShortcut(self, event):
 		dialog = ShortcutCaptureDialog(self)
-		if dialog.ShowModal() == wx.ID_OK:
+		try:
+			if dialog.ShowModal() != wx.ID_OK:
+				return
 			gestureName = normalizeGesture(dialog.gestureName)
-			if not gestureName:
-				dialog.Destroy()
-				return
-			if gestureKey(gestureName) in self.getReservedGestures():
-				gui.messageBox(
-					# Translators: Error shown when the captured shortcut is one of the add-on's own commands.
-					_("This shortcut is reserved for instant Access."),
-					ERROR_CAPTION,
-					wx.OK | wx.ICON_ERROR,
-				)
-				dialog.Destroy()
-				return
-			if not validateGestureName(formatGestureForDisplay(gestureName)):
-				# Translators: Error shown when the captured key is not a valid NVDA gesture.
-				gui.messageBox(_("Invalid shortcut key."), ERROR_CAPTION, wx.OK | wx.ICON_ERROR)
-				dialog.Destroy()
-				return
-			self.gesture = gestureName
-			self.updateShortcutLabel()
-		dialog.Destroy()
+		finally:
+			dialog._unregisterRawKeyHook()
+			dialog.Destroy()
+		if not gestureName:
+			return
+		if gestureKey(gestureName) in self.getReservedGestures():
+			gui.messageBox(
+				# Translators: Error shown when the captured shortcut is one of the add-on's own commands.
+				_("This shortcut is reserved for instant Access."),
+				ERROR_CAPTION,
+				wx.OK | wx.ICON_ERROR,
+			)
+			return
+		if not validateGestureName(formatGestureForDisplay(gestureName)):
+			# Translators: Error shown when the captured key is not a valid NVDA gesture.
+			gui.messageBox(_("Invalid shortcut key."), ERROR_CAPTION, wx.OK | wx.ICON_ERROR)
+			return
+		self.gesture = gestureName
+		self.updateShortcutLabel()
 
 	def validate(self):
 		name = self.nameCtrl.GetValue().strip()

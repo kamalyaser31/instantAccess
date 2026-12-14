@@ -52,6 +52,7 @@ class KeyboardTests(unittest.TestCase):
 			patch.dict(self.backend.from_name, entries, clear=True),
 			patch.dict(self.backend.scan_code_to_vk, {0x1E: 0x99}, clear=True),
 			patch.object(self.backend, "SendInput", side_effect=fake_send_input),
+			patch.object(self.backend, "GetAsyncKeyState", return_value=0),
 			patch.object(ex, "keyboard", self.keyboard),
 		):
 			patcher.start()
@@ -224,28 +225,51 @@ class KeyboardTests(unittest.TestCase):
 			[(0xA2, 0x1D, 0), (0x56, 0x2F, 0), (0x56, 0x2F, 2), (0xA2, 0x1D, 2)],
 		)
 
+		# Only sided VK_LCONTROL (with scan code 0x1D) is released, never duplicate 0x11.
 		calls.clear()
 		with (
 			patch.object(self.backend, "SendInput", side_effect=record_send),
-			patch.object(self.backend, "GetAsyncKeyState", side_effect=lambda vk: -32768 if vk == 0xA2 else 0),
+			patch.object(
+				self.backend, "GetAsyncKeyState", side_effect=lambda vk: -32768 if vk in (0x11, 0xA2) else 0
+			),
 		):
 			self.keyboard.release_stuck_modifiers()
-		self.assertEqual(calls, [[(0xA2, 0, 2)]])
+		self.assertEqual(calls, [[(0xA2, 0x1D, 2)]])
 
-	def test_keyboard_injection_runs_inside_nvda_ignore_injection(self):
-		events = []
+	def test_send_step_failure_attempts_release_of_pressed_keys(self):
+		calls = []
 
-		class FakeCtx:
-			def __enter__(self):
-				events.append("enter")
+		def fail_first_then_accept(count, inputs, size):
+			batch = [(inputs[i].union.ki.wVk, inputs[i].union.ki.dwFlags) for i in range(count)]
+			calls.append(batch)
+			return 0 if len(calls) == 1 else count
 
-			def __exit__(self, *a):
-				events.append("exit")
+		with patch.object(self.backend, "SendInput", side_effect=fail_first_then_accept):
+			with self.assertRaises(OSError):
+				self.keyboard.send("right ctrl+a")
+		self.assertEqual(len(calls), 2)
+		self.assertEqual(calls[1], [(0x41, 2), (0xA3, 3)])
 
-		fakeHandler = types.SimpleNamespace(ignoreInjection=lambda: FakeCtx())
-		with patch.object(self.keyboard, "_keyboardHandler", fakeHandler):
-			self.keyboard.send("a")
-		self.assertEqual(events, ["enter", "exit"])
+	def test_ignore_injection_resets_even_when_send_input_raises(self):
+		from contextlib import contextmanager
+
+		state = {"ignoreInjected": False}
+
+		@contextmanager
+		def nvdaStyleIgnoreInjection():
+			# Mirrors NVDA's real implementation without try/finally.
+			state["ignoreInjected"] = True
+			yield
+			state["ignoreInjected"] = False
+
+		fakeHandler = types.SimpleNamespace(ignoreInjection=nvdaStyleIgnoreInjection)
+		with (
+			patch.object(self.keyboard, "_keyboardHandler", fakeHandler),
+			patch.object(self.backend, "SendInput", return_value=0),
+		):
+			with self.assertRaises(OSError):
+				self.keyboard.send("a")
+		self.assertFalse(state["ignoreInjected"])
 
 	def test_dynamic_mapping_keeps_vk_and_e0_prefix_without_reverse_lookup(self):
 		with patch.dict(self.backend.from_name, {"browser back": [(0, (0xE06A, 0xA6, 0, ()))]}):

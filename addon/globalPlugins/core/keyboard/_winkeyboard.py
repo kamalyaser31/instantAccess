@@ -81,6 +81,10 @@ MapVirtualKey = user32.MapVirtualKeyW
 MapVirtualKey.argtypes = [c_uint, c_uint]
 MapVirtualKey.restype = c_uint
 
+MapVirtualKeyEx = user32.MapVirtualKeyExW
+MapVirtualKeyEx.argtypes = [c_uint, c_uint, ctypes.c_void_p]
+MapVirtualKeyEx.restype = c_uint
+
 ToUnicode = user32.ToUnicode
 ToUnicode.argtypes = [c_uint, c_uint, keyboard_state_type, LPWSTR, c_int, c_uint]
 ToUnicode.restype = c_int
@@ -94,7 +98,8 @@ GetAsyncKeyState.argtypes = [c_int]
 GetAsyncKeyState.restype = c_short
 
 MODIFIER_VKS = (0x10, 0xA0, 0xA1, 0x11, 0xA2, 0xA3, 0x12, 0xA4, 0xA5, 0x5B, 0x5C)
-CTRL_VKS = (0x11, 0xA2, 0xA3)
+# Sided Ctrl virtual keys (left/right) with their scan code and extended flag; avoids duplicate 0x11 release.
+CTRL_KEYS = ((0xA2, 0x1D, 0), (0xA3, 0x1D, KEYEVENTF_EXTENDEDKEY))
 
 # https://msdn.microsoft.com/en-us/library/windows/desktop/ms646307(v=vs.85).aspx
 MAPVK_VK_TO_CHAR = 2
@@ -332,8 +337,8 @@ def _setup_name_tables():
 
 		# Go through every possible scan code, and map them to virtual key codes.
 		# Then vice-versa.
-		all_scan_codes = [(sc, user32.MapVirtualKeyExW(sc, MAPVK_VSC_TO_VK_EX, 0)) for sc in range(0x100)]
-		all_vks = [(user32.MapVirtualKeyExW(vk, MAPVK_VK_TO_VSC_EX, 0), vk) for vk in range(0x100)]
+		all_scan_codes = [(sc, MapVirtualKeyEx(sc, MAPVK_VSC_TO_VK_EX, None)) for sc in range(0x100)]
+		all_vks = [(MapVirtualKeyEx(vk, MAPVK_VK_TO_VSC_EX, None), vk) for vk in range(0x100)]
 		for scan_code, vk in all_scan_codes + all_vks:
 			# `to_name` and `from_name` entries will be a tuple (scan_code, vk, extended, shift_state).
 			if (scan_code, vk, 0, 0, 0) in to_name:
@@ -521,10 +526,21 @@ def _send_event(code, event_type):
 
 def send_step(codes, do_press=True, do_release=True):
 	"""Send a hotkey step (key downs then key ups in reverse order) atomically via SendInput."""
-	events = [ev for code in codes for ev in _code_to_events(code, 0)] if do_press else []
-	if do_release:
-		events.extend(ev for code in reversed(codes) for ev in _code_to_events(code, KEYEVENTF_KEYUP))
-	_send_inputs(events)
+	press_events = [ev for code in codes for ev in _code_to_events(code, 0)] if do_press else []
+	release_events = (
+		[ev for code in reversed(codes) for ev in _code_to_events(code, KEYEVENTF_KEYUP)]
+		if do_release
+		else []
+	)
+	try:
+		_send_inputs(press_events + release_events)
+	except OSError:
+		if press_events and release_events:
+			try:
+				_send_inputs(release_events)
+			except OSError:
+				pass
+		raise
 
 
 def wait_modifiers_released(timeout=0.35, cancel_event=None):
@@ -539,11 +555,11 @@ def wait_modifiers_released(timeout=0.35, cancel_event=None):
 	return not any(GetAsyncKeyState(vk) & 0x8000 for vk in MODIFIER_VKS)
 
 
-def release_stuck_modifiers(vks=CTRL_VKS):
-	"""Send KEYEVENTF_KEYUP for any modifier virtual keys still logically pressed."""
+def release_stuck_modifiers(keys=CTRL_KEYS):
+	"""Send KEYEVENTF_KEYUP for any sided Ctrl virtual keys still logically pressed."""
 	events = [
-		(vk, 0, KEYEVENTF_KEYUP | (KEYEVENTF_EXTENDEDKEY if vk in (0xA3, 0xA5, 0x5B, 0x5C) else 0))
-		for vk in vks
+		(vk, scan_code, KEYEVENTF_KEYUP | extra_flags)
+		for vk, scan_code, extra_flags in keys
 		if GetAsyncKeyState(vk) & 0x8000
 	]
 	_send_inputs(events)

@@ -39,6 +39,8 @@ ACTION_FIELDS = {
 
 TEXT_SNIPPET_ACTION_VALUES = ("paste", "type", "copy")
 DEFAULT_TEXT_SNIPPET_ACTION = TEXT_SNIPPET_ACTION_VALUES[0]
+# Stored actions from older configs that omitted "action" defaulted to "type".
+LEGACY_TEXT_SNIPPET_ACTION = "type"
 
 # Translators: Action labels for text snippet entries.
 TEXT_SNIPPET_ACTION_LABELS = [_("Paste"), _("Type the text"), _("Copy")]

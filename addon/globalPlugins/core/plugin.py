@@ -52,6 +52,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		self.gestureToItems = {}
 		self.loadedCommandCount = 0
 		self.layerItems = []
+		self._layerBindings = {}
 		self.browseSettings = dict(DEFAULT_SETTINGS)
 		self.browseGestureScripts = {}
 		self._resetBrowseState()
@@ -94,6 +95,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		InstantAccessSettingsPanel.executionQueue = None
 		self.deactivateInstantMode(speak=False)
 		self.clearGestureBindings()
+		super().terminate()
 
 	def event_foreground(self, obj, nextHandler):
 		# NVDA clears gui.mainFrame.prevFocus right after showing the settings dialog.
@@ -141,10 +143,9 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		script = globalPluginHandler.GlobalPlugin.getScript(self, gesture)
 		if not script:
 			physId = physicalGestureIdentifier(gesture)
-			if physId in self.gestureToItems:
-				script = self.script_runInstantItem
-			elif physId in self.browseGestureScripts:
-				script = getattr(self, "script_" + self.browseGestureScripts[physId])
+			scriptName = self._layerBindings.get(physId) if physId else None
+			if scriptName:
+				script = getattr(self, "script_" + scriptName, None)
 		if not script:
 			script = self.script_invalidKey
 
@@ -239,6 +240,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 				ui.message(_("No commands configured."))
 			return
 		self.instantMode = True
+		self._layerBindings = {gestureKey(g): name for g, name in instantGestures.items() if gestureKey(g)}
 		self.clearGestureBindings()
 		self.bindGestures(instantGestures)
 		if speak:
@@ -255,6 +257,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		if not self.instantMode:
 			return
 		self.instantMode = False
+		self._layerBindings = {}
 		self._resetBrowseState()
 		self.clearGestureBindings()
 		bindings = {gesture: "toggleInstantMode" for gesture in self.getToggleGestures()}
@@ -275,11 +278,9 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 
 	def _rejectLayerKey(self, message):
 		self._keepLayerOpen = True
-		if self.isAdvancedVerbosity():
-			self.queueTone(250, 50)
-			return
-		ui.message(message)
-		tones.beep(200, 50)
+		self.queueTone(250, 50)
+		if not self.isAdvancedVerbosity():
+			ui.message(message)
 
 	def script_invalidKey(self, gesture):
 		# Translators: Announced when a key with no item is pressed in instant Access mode.
@@ -367,7 +368,8 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 
 	def script_browseActivate(self, gesture):
 		if self.browseIndex < 0 or not self.browseItems:
-			self.script_invalidKey(gesture)
+			# Translators: Announced when Enter is pressed in browse mode before selecting an item.
+			self._rejectLayerKey(_("No item selected."))
 			return
 		item = self.browseItems[self.browseIndex]
 		self.finishInstantLayer()

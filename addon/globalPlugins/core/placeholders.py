@@ -17,10 +17,26 @@ addonHandler.initTranslation()
 ALLOWED_VARIABLES = {"date", "time", "clipboard", "selection", "file", "folder"}
 CONTEXT_VARIABLES = {"selection", "file", "folder"}
 CHAT_SHIFT_ENTER_APPS = frozenset(
-	{"telegram", "whatsapp", "discord", "slack", "teams", "ms-teams", "signal", "skype", "viber", "element"}
+	{
+		"telegram",
+		"whatsapp",
+		"whatsapp.root",
+		"discord",
+		"slack",
+		"teams",
+		"ms-teams",
+		"signal",
+		"skype",
+		"viber",
+		"element",
+	}
 )
 _LEADING_DATE_RE = re.compile(r"^\{date\}", re.IGNORECASE)
 _TRAILING_DATE_RE = re.compile(r"\{date\}$", re.IGNORECASE)
+
+
+def _maskEscapedBraces(text):
+	return (text or "").replace("{{", "\x00").replace("}}", "\x01")
 
 
 def extractVariables(text):
@@ -61,8 +77,8 @@ def _isInsertedSnippet(action):
 def actionNeedsCaretNeighbors(action):
 	if not _isInsertedSnippet(action):
 		return False
-	cleaned = (action.get("path", "") or "").replace("{{", "").replace("}}", "")
-	return bool(_LEADING_DATE_RE.search(cleaned) or _TRAILING_DATE_RE.search(cleaned))
+	masked = _maskEscapedBraces(action.get("path", ""))
+	return bool(_LEADING_DATE_RE.search(masked) or _TRAILING_DATE_RE.search(masked))
 
 
 def actionNeedsInputInfo(action):
@@ -210,22 +226,37 @@ def getExplorerContext():
 	return {"file": "", "folder": "", "fileList": []}
 
 
+def _isBrowseModeActive(focusObject):
+	treeInterceptor = getattr(focusObject, "treeInterceptor", None)
+	return bool(
+		treeInterceptor
+		and getattr(treeInterceptor, "isReady", False)
+		and not getattr(treeInterceptor, "passThrough", True)
+	)
+
+
 def getCaretNeighbors():
-	"""Read the character before and after the caret on the main thread without moving it."""
+	"""Read the character before and after the active selection/caret on the main thread."""
 	neighbors = {"charBefore": "", "charAfter": ""}
 	try:
+		import api
 		import textInfos
 
-		target = _getEditableTextObject()
-		if not target:
+		focusObject = api.getFocusObject()
+		if not focusObject or _isBrowseModeActive(focusObject):
 			return neighbors
-		caret = target.makeTextInfo(textInfos.POSITION_CARET)
+		try:
+			span = focusObject.makeTextInfo(textInfos.POSITION_SELECTION)
+		except Exception:
+			span = focusObject.makeTextInfo(textInfos.POSITION_CARET)
 		unit = getattr(textInfos, "UNIT_CHARACTER", "character")
-		before = caret.copy()
+		before = span.copy()
+		before.collapse()
 		if before.move(unit, -1) == -1:
 			before.expand(unit)
 			neighbors["charBefore"] = (getattr(before, "text", "") or "")[:1]
-		after = caret.copy()
+		after = span.copy()
+		after.collapse(end=True)
 		after.expand(unit)
 		neighbors["charAfter"] = (getattr(after, "text", "") or "")[:1]
 	except Exception as e:
@@ -246,11 +277,16 @@ def getFocusInputInfo():
 		focusInfo["appName"] = (
 			getattr(getattr(focusObject, "appModule", None), "appName", "") or ""
 		).strip().lower()
+		role = getattr(focusObject, "role", None)
 		states = getattr(focusObject, "states", None) or set()
-		stateEnum = getattr(controlTypes, "State", None)
-		single = getattr(stateEnum, "SINGLELINE", getattr(controlTypes, "STATE_SINGLELINE", None))
-		multi = getattr(stateEnum, "MULTILINE", getattr(controlTypes, "STATE_MULTILINE", None))
-		focusInfo["isSingleLine"] = bool(single and single in states and not (multi and multi in states))
+		roleEnum = controlTypes.Role
+		stateEnum = controlTypes.State
+		if role in (roleEnum.DOCUMENT, roleEnum.TERMINAL):
+			return focusInfo
+		isEditableInput = role in (roleEnum.EDITABLETEXT, roleEnum.PASSWORDEDIT) or (
+			role == roleEnum.COMBOBOX and stateEnum.EDITABLE in states
+		)
+		focusInfo["isSingleLine"] = bool(isEditableInput and stateEnum.MULTILINE not in states)
 	except Exception as e:
 		log.debugWarning("instantAccess: Could not read focus input info: %s", e)
 	return focusInfo
@@ -279,12 +315,12 @@ def applyDateBoundarySpacing(rawTemplate, resolvedText, context=None):
 	"""Add a separating space when a {date} at the snippet boundary touches non-whitespace text."""
 	if not (rawTemplate and resolvedText and context) or "date" not in extractVariables(rawTemplate):
 		return resolvedText
-	cleaned = rawTemplate.replace("{{", "").replace("}}", "")
+	masked = _maskEscapedBraces(rawTemplate)
 	before = context.get("charBefore", "") or ""
 	after = context.get("charAfter", "") or ""
-	if _LEADING_DATE_RE.search(cleaned) and before and not before.isspace() and not resolvedText[0].isspace():
+	if _LEADING_DATE_RE.search(masked) and before and not before.isspace() and not resolvedText[0].isspace():
 		resolvedText = " " + resolvedText
-	if _TRAILING_DATE_RE.search(cleaned) and after and not after.isspace() and not resolvedText[-1].isspace():
+	if _TRAILING_DATE_RE.search(masked) and after and not after.isspace() and not resolvedText[-1].isspace():
 		resolvedText += " "
 	return resolvedText
 
@@ -296,7 +332,7 @@ def formatSnippetForTarget(text, context=None, textAction="paste"):
 		return normalized, "\n"
 	context = context or {}
 	if context.get("isSingleLine") and "\n" in normalized:
-		normalized = re.sub(r"\n+", " ", normalized)
+		normalized = re.sub(r"[ \t]*\n+[ \t]*", " ", normalized)
 	appName = (context.get("appName", "") or "").strip().lower()
 	return normalized, ("shift+enter" if textAction == "type" and appName in CHAT_SHIFT_ENTER_APPS else "\n")
 

@@ -289,6 +289,7 @@ class ExecutionTests(unittest.TestCase):
 
 		with (
 			patch.object(ex, "setClipboardText", side_effect=copy),
+			patch.object(ex, "_getClipboardText", return_value=""),
 			patch.object(keyboard, "send", side_effect=lambda key: pasted.append(clipboard[0])),
 		):
 			runner = self.runner()
@@ -654,7 +655,18 @@ class ExecutionTests(unittest.TestCase):
 			ex.executeInstantAction({"type": "TextSnippets", "path": "s", "textAction": "paste"})
 		message.assert_called_once()
 
-	def test_text_snippet_defaults_to_paste_and_releases_stuck_modifiers(self):
+	def test_text_snippet_ui_defaults_to_paste_while_legacy_omitted_stays_type(self):
+		from auditcore.constants import DEFAULT_TEXT_SNIPPET_ACTION, TEXT_SNIPPET_ACTION_VALUES
+
+		self.assertEqual(TEXT_SNIPPET_ACTION_VALUES[0], "paste")
+		self.assertEqual(DEFAULT_TEXT_SNIPPET_ACTION, "paste")
+
+		# Omitted textAction preserves legacy "type" behavior.
+		backend.type_unicode.reset_mock()
+		self.assertTrue(ex.executeInstantAction({"type": "TextSnippets", "path": "hi", "typingDelay": 0}))
+		self.assertEqual([c.args[0] for c in backend.type_unicode.call_args_list], ["h", "i"])
+
+		# Explicit "paste" copies, pastes, and releases stuck modifiers.
 		clipboard = []
 		with (
 			patch.object(ex.api, "getClipData", return_value="", create=True),
@@ -663,12 +675,22 @@ class ExecutionTests(unittest.TestCase):
 			patch.object(ex.keyboard, "release_stuck_modifiers") as releaseMods,
 			patch.object(ex, "PASTE_SETTLE_SECONDS", 0),
 		):
-			self.assertTrue(ex.executeInstantAction({"type": "TextSnippets", "path": "hello"}))
+			self.assertTrue(
+				ex.executeInstantAction({"type": "TextSnippets", "path": "hello", "textAction": "paste"})
+			)
 		self.assertEqual(clipboard, ["hello"])
 		send.assert_called_once_with("ctrl+v")
 		releaseMods.assert_called_once()
 
-	def test_date_boundary_spacing_separates_adjacent_text_without_double_spaces(self):
+	def test_set_clipboard_on_main_thread_does_not_sleep(self):
+		with (
+			patch.object(ex.api, "copyToClip", return_value=False),
+			patch.object(ex.time, "sleep") as sleepMock,
+		):
+			self.assertFalse(ex.setClipboardText("abc"))
+		sleepMock.assert_not_called()
+
+	def test_date_boundary_spacing_and_escaped_braces(self):
 		import auditcore.placeholders as ph
 
 		self.assertEqual(
@@ -684,19 +706,98 @@ class ExecutionTests(unittest.TestCase):
 			"(2026-12-14)",
 		)
 		self.assertEqual(
+			ph.applyDateBoundarySpacing("{{{date}}}", "{2026-12-14}", {"charBefore": "a", "charAfter": "b"}),
+			"{2026-12-14}",
+		)
+		self.assertEqual(
 			ph.applyDateBoundarySpacing("Date: {date}", "Date: 2026-12-14", {"charBefore": "x", "charAfter": "y"}),
 			"Date: 2026-12-14 ",
 		)
+
+	def test_get_focus_input_info_uses_nvda_roles_and_multiline_state(self):
+		import sys
+		import auditcore.placeholders as ph
+
+		roleEnum = types.SimpleNamespace(
+			EDITABLETEXT=8, PASSWORDEDIT=123, COMBOBOX=13, DOCUMENT=52, TERMINAL=82
+		)
+		stateEnum = types.SimpleNamespace(MULTILINE=1 << 20, EDITABLE=1 << 26)
+		fakeControlTypes = types.SimpleNamespace(Role=roleEnum, State=stateEnum)
+
+		cases = (
+			(roleEnum.EDITABLETEXT, set(), True),
+			(roleEnum.EDITABLETEXT, {stateEnum.MULTILINE}, False),
+			(roleEnum.PASSWORDEDIT, set(), True),
+			(roleEnum.COMBOBOX, {stateEnum.EDITABLE}, True),
+			(roleEnum.COMBOBOX, set(), False),
+			(roleEnum.DOCUMENT, set(), False),
+			(roleEnum.TERMINAL, set(), False),
+		)
+		with patch.dict(sys.modules, {"controlTypes": fakeControlTypes}):
+			for role, states, expectedSingle in cases:
+				with self.subTest(role=role, states=states):
+					fakeFocus = types.SimpleNamespace(
+						role=role, states=states, appModule=types.SimpleNamespace(appName="Telegram")
+					)
+					with patch.object(ex.api, "getFocusObject", return_value=fakeFocus, create=True):
+						info = ph.getFocusInputInfo()
+					self.assertEqual(info, {"isSingleLine": expectedSingle, "appName": "telegram"})
+
+	def test_get_caret_neighbors_uses_selection_and_skips_browse_mode(self):
+		import auditcore.placeholders as ph
+
+		browseObj = types.SimpleNamespace(
+			treeInterceptor=types.SimpleNamespace(isReady=True, passThrough=False)
+		)
+		with patch.object(ex.api, "getFocusObject", return_value=browseObj, create=True):
+			self.assertEqual(ph.getCaretNeighbors(), {"charBefore": "", "charAfter": ""})
+
+		class FakeTextInfo:
+			def __init__(self, text, start, end):
+				self.buf = text
+				self.start = start
+				self.end = end
+
+			def copy(self):
+				return FakeTextInfo(self.buf, self.start, self.end)
+
+			def collapse(self, end=False):
+				if end:
+					self.start = self.end
+				else:
+					self.end = self.start
+
+			def move(self, unit, count):
+				pos = self.start + count
+				if pos < 0 or pos > len(self.buf):
+					return 0
+				self.start = self.end = pos
+				return count
+
+			def expand(self, unit):
+				self.end = min(len(self.buf), self.start + 1)
+
+			@property
+			def text(self):
+				return self.buf[self.start : self.end]
+
+		# "foo[bar]baz": selecting "bar" -> charBefore='o', charAfter='b' (NOT inside selection)
+		editObj = types.SimpleNamespace(
+			treeInterceptor=None,
+			makeTextInfo=lambda pos: FakeTextInfo("foobarbaz", 3, 6),
+		)
+		with patch.object(ex.api, "getFocusObject", return_value=editObj, create=True):
+			self.assertEqual(ph.getCaretNeighbors(), {"charBefore": "o", "charAfter": "b"})
 
 	def test_single_line_replaces_newlines_and_chat_app_uses_shift_enter(self):
 		import auditcore.placeholders as ph
 
 		self.assertEqual(
-			ph.formatSnippetForTarget("line1\r\nline2\n\nline3", {"isSingleLine": True}, "paste"),
+			ph.formatSnippetForTarget("line1 \r\n line2\n\n\tline3", {"isSingleLine": True}, "paste"),
 			("line1 line2 line3", "\n"),
 		)
 		self.assertEqual(
-			ph.formatSnippetForTarget("line1\nline2", {"isSingleLine": False, "appName": "telegram"}, "type"),
+			ph.formatSnippetForTarget("line1\nline2", {"isSingleLine": False, "appName": "whatsapp.root"}, "type"),
 			("line1\nline2", "shift+enter"),
 		)
 		self.assertEqual(

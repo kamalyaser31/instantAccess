@@ -9,7 +9,7 @@ changes: `write` accepts `cancel_event`, and `send` releases the keys it pressed
 """
 
 import collections as _collections
-from contextlib import nullcontext as _nullcontext
+from contextlib import contextmanager as _contextmanager
 import re as _re
 import time as _time
 
@@ -21,13 +21,38 @@ except Exception:
 from . import _winkeyboard as _os_keyboard
 from ._canonical_names import normalize_name, sided_modifiers
 
+# Matches NVDA's KeyboardInputGesture._INJECTION_WAIT_TIMEOUT (10ms) so winInputHook
+# consumes injected events before ignoreInjected resets to False.
+_INJECTION_SETTLE_SECONDS = 0.01
 
+
+def _should_wait_for_hook():
+	try:
+		import config
+
+		return bool(config.conf["keyboard"]["handleInjectedKeys"])
+	except Exception:
+		return False
+
+
+@_contextmanager
 def _ignore_nvda_injection():
-	"""Ask NVDA's keyboard hook to ignore keys we inject so they never re-trigger shortcuts."""
+	"""Wrap NVDA's ignoreInjection() safely so exceptions never leave ignoreInjected stuck True."""
 	fn = getattr(_keyboardHandler, "ignoreInjection", None)
-	if callable(fn):
-		return fn()
-	return _nullcontext()
+	if not callable(fn):
+		yield
+		return
+	captured = None
+	with fn():
+		try:
+			yield
+		except BaseException as exc:
+			captured = exc
+		else:
+			if _should_wait_for_hook():
+				_time.sleep(_INJECTION_SETTLE_SECONDS)
+	if captured is not None:
+		raise captured
 
 
 def wait_modifiers_released(timeout=0.35, cancel_event=None):

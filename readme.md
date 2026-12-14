@@ -193,7 +193,7 @@ Open it from **Preferences**, **Settings**, **instant Access**. The list shows e
 *   **Announce the name when this item runs:** **Use the general setting**, **Announce** or **Do not announce**. Errors are always spoken.
 *   **Enabled:** Untick this to turn the item off without deleting it. It doesn't run or appear in the mode, and the settings list marks it as disabled. Its shortcut stays reserved.
 *   **Restrict this shortcut to work in certain apps:** Tick this to limit the item to some programs. Then fill in **App names, separated by commas**. If the field is empty when you tick the box, it is filled with the program you were using before you opened the settings.
-*   **Shortcut:** Press this button, then press one key, such as `G`, or a combination, such as `Ctrl+Shift+G`. Shortcuts follow the physical key, so letters and punctuation work the same under Arabic and English keyboard layouts. Every item needs one. `Escape`, `NVDA+E` and `NVDA+Shift+E` are reserved and can't be used.
+*   **Shortcut:** Press this button, then press one key, such as `G`, or a combination, such as `Ctrl+Shift+G`. Shortcuts follow the physical key (using standard US positions for punctuation keys), so letters and punctuation work the same under Arabic and English keyboard layouts. On NVDA 2025.1 and later, `Windows` combinations such as `Win+E` are captured without opening Windows shortcuts. Every item needs one. `Escape`, `NVDA+E` and `NVDA+Shift+E` are reserved and can't be used.
 
 An item without a restriction is global. If a global item and a restricted item use the same key, the restricted item wins in its program.
 
@@ -214,7 +214,7 @@ To add a second program to an item, go to that program and press `NVDA+Shift+E` 
 *   **Keystrokes:** Presses keys, one key or shortcut per line, such as `alt+f4` or `shift+f10`.
     *   To repeat a key, add a space and a number: `down 5`.
     *   A line that starts with `#` is skipped, so you can use it for a note.
-    *   **Add keystroke:** Press this button, then press the keys you want, one after another, and press `Escape` to finish. Each key becomes a new line, and a key pressed several times in a row becomes one line, such as `down 3`. `Ctrl`, `Alt`, `Shift` or `Windows` pressed alone is recorded too, and `Windows` combinations such as `Win+E` are captured without opening the Start menu. Numeric keypad keys use separate names such as `numpad1`, `numpadEnter`, and `numpadDivide`; keypad navigation keys use names such as `numpadHome`. NVDA may handle a keypad key before the recorder receives it, especially with Num Lock off; in that case, type the key name yourself. `Escape` finishes recording, so type `esc` if you need it.
+    *   **Add keystroke:** Press this button, then press the keys you want, one after another, and press `Escape` to finish. Each key becomes a new line, and a key pressed several times in a row becomes one line, such as `down 3`. `Ctrl`, `Alt`, `Shift` or `Windows` pressed alone is recorded too; on NVDA 2025.1 and later, `Windows` and `Win+...` combinations such as `Win+E` are captured without opening the Start menu. Numeric keypad keys use separate names such as `numpad1`, `numpadEnter`, and `numpadDivide`; keypad navigation keys use names such as `numpadHome`. NVDA may handle a keypad key before the recorder receives it, especially with Num Lock off; in that case, type the key name yourself. `Escape` finishes recording, so type `esc` if you need it.
     *   **Delay between keystrokes (seconds):** The pause between keys.
 
 Every action also has:
