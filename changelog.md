@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Running and installed program picker**: A filterable **Select program…** dialog in Program actions and **Choose app…** in app restrictions load running and installed Windows programs in the background (matching NVDA's real app names, including UWP/Store windows) so you can pick without typing paths or executable names by hand.
+- **Immediate shortcut conflict warnings**: Capturing a shortcut now checks conflicts right away — blocking clashes with existing items (naming conflicting apps and noting disabled items) and warning about active global/app-specific overlaps or layer browsing keys using the live browsing setting.
+- **Windows shell and Microsoft Store targets**: Program actions now accept and launch `shell:` targets (such as `shell:AppsFolder\...`), custom URI schemes (such as `ms-settings:` or `tel:`), and `.lnk` shortcuts via Windows shell execution while preserving shortcut working directories and rejecting unsupported administrator elevation on virtual targets.
+
 ### Changed
 - **Text snippets default to Paste**: New text snippets created in the dialog now default to **Paste** instead of **Type the text**; typing remains available, and existing or legacy items without an explicit action keep **Type the text**.
 - **Stay in Instant Access mode on unassigned keys**: Pressing a key with no item, a key restricted to another program, or `Enter` before selecting an item while browsing now announces a clear message and keeps Instant Access mode open so you can press another key right away.

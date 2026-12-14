@@ -9,11 +9,13 @@ from gui import guiHelper, nvdaControls
 import wx
 
 from .command_picker_dialog import NvdaCommandPickerDialog
+from .program_picker_dialog import ProgramPickerDialog
 from .constants import (
 	ADDON_SCRIPT_GESTURES,
 	ALL_FILES_WILDCARD,
 	ANNOUNCE_LABELS,
 	ANNOUNCE_VALUES,
+	BROWSE_GESTURES,
 	CONFIRM_CAPTION,
 	ERROR_CAPTION,
 	LEGACY_TEXT_SNIPPET_ACTION,
@@ -25,10 +27,11 @@ from .constants import (
 	TYPE_SECTIONS,
 	TYPE_TO_LABEL,
 )
-from .executor import addRecordedKeystroke, expandPath, isValidKeystroke, suppressModifierMenu
+from .executor import addRecordedKeystroke, expandPath, isShellTarget, isValidKeystroke, suppressModifierMenu
 from .placeholders import actionNeedsContext, findOnPath
 from .timing import parseDelay
 from .gestures import (
+	appNamesConflict,
 	gestureToKeystroke,
 	keyNameFromVirtualKey,
 	parseAppNames,
@@ -399,6 +402,14 @@ class InstantAccessActionDialog(wx.Dialog):
 			# Translators: Button that opens a file or folder chooser for the action path.
 			lambda: wx.Button(self, wx.ID_ANY, _("Browse")),
 		)
+		# Translators: Button that opens a list of running and installed programs to choose from.
+		self.selectProgramButton = wx.Button(self, wx.ID_ANY, _("Select &program…"))
+		self.pathRow.Add(
+			self.selectProgramButton,
+			0,
+			wx.LEFT,
+			guiHelper.SPACE_BETWEEN_ASSOCIATED_CONTROL_HORIZONTAL,
+		)
 		# Translators: Button to open a menu of variables to insert into the path or URL field.
 		self.pathInsertVarButton = wx.Button(self, wx.ID_ANY, _("Insert &variable…"))
 		self.pathRow.Add(self.pathInsertVarButton, 0)
@@ -486,6 +497,7 @@ class InstantAccessActionDialog(wx.Dialog):
 		self.typeChoice.Bind(wx.EVT_CHOICE, self.onTypeChange)
 		self.snippetActionChoice.Bind(wx.EVT_CHOICE, self.onSnippetActionChange)
 		self.browseButton.Bind(wx.EVT_BUTTON, self.onBrowse)
+		self.selectProgramButton.Bind(wx.EVT_BUTTON, self.onSelectProgram)
 		self.commandButton.Bind(wx.EVT_BUTTON, self.onSelectCommand)
 		self.addKeystrokeButton.Bind(wx.EVT_BUTTON, self.onAddKeystroke)
 		self.pathInsertVarButton.Bind(wx.EVT_BUTTON, lambda evt: self.onInsertVariable(self.pathCtrl))
@@ -555,6 +567,7 @@ class InstantAccessActionDialog(wx.Dialog):
 
 		self._setRowVisible(self.pathRow, showPath)
 		self.browseButton.Show(itemType in ("Programs", "Folders", "Files"))
+		self.selectProgramButton.Show(itemType == "Programs")
 		self.pathInsertVarButton.Show(itemType == "Websites")
 		self._setRowVisible(self.argumentsRow, showArguments)
 		self.argsInsertVarButton.Show(showArguments)
@@ -623,6 +636,20 @@ class InstantAccessActionDialog(wx.Dialog):
 			self.pathCtrl.SetValue(dialog.GetPath())
 		dialog.Destroy()
 
+	def onSelectProgram(self, event):
+		# Translators: Title of the dialog that chooses a running or installed program.
+		dialog = ProgramPickerDialog(
+			self,
+			_("Select a program"),
+			includeShortcuts=True,
+			requireTarget=True,
+		)
+		try:
+			if dialog.ShowModal() == wx.ID_OK and dialog.selectedEntry and dialog.selectedEntry.target:
+				self.pathCtrl.SetValue(dialog.selectedEntry.target)
+		finally:
+			dialog.Destroy()
+
 	def onAddKeystroke(self, event):
 		dialog = KeystrokeRecordDialog(self)
 		try:
@@ -660,9 +687,19 @@ class InstantAccessActionDialog(wx.Dialog):
 			gui.messageBox(_("All fields are required."), ERROR_CAPTION, wx.OK | wx.ICON_ERROR)
 			return None
 
+		if itemType == "Programs" and self.runAsAdminCheck.GetValue() and isShellTarget(path):
+			gui.messageBox(
+				# Translators: Error shown when Run as administrator is checked for a shell or Store app target.
+				_("Shell and Store app targets cannot be run as administrator."),
+				ERROR_CAPTION,
+				wx.OK | wx.ICON_ERROR,
+			)
+			return None
+
 		if not isTesting and itemType in ("Programs", "Folders", "Files"):
-			resolved = expandPath(path)
-			exists = os.path.exists(resolved)
+			shellTarget = itemType == "Programs" and isShellTarget(path)
+			resolved = path if shellTarget else expandPath(path)
+			exists = shellTarget or os.path.exists(resolved)
 			if not exists and itemType == "Programs":
 				exists = bool(findOnPath(resolved))
 			if not exists:
@@ -748,11 +785,12 @@ class InstantAccessActionDialog(wx.Dialog):
 
 
 class InstantAccessItemDialog(wx.Dialog):
-	def __init__(self, parent, configManager, title, existingItem=None):
+	def __init__(self, parent, configManager, title, existingItem=None, browseEnabled=None):
 		wx.Dialog.__init__(self, parent, title=title, style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
 		self.configManager = configManager
 		self.executionQueue = getattr(parent, "executionQueue", None)
 		self.getPreviousAppName = getattr(parent, "getPreviousAppName", None)
+		self.browseEnabled = browseEnabled
 		self.existingItem = existingItem
 		self.gesture = ""
 		self.actions = []
@@ -820,9 +858,13 @@ class InstantAccessItemDialog(wx.Dialog):
 		self.enabledCheck.SetValue(True)
 		sizerHelper.addItem(self.enabledCheck)
 
-		self.restrictionRow, self.restrictToAppsCheck, self.appNameLabel, self.appNameCtrl = (
-			self._createRestrictionRow()
-		)
+		(
+			self.restrictionRow,
+			self.restrictToAppsCheck,
+			self.appNameLabel,
+			self.appNameCtrl,
+			self.chooseAppButton,
+		) = self._createRestrictionRow()
 		sizerHelper.addItem(self.restrictionRow, flag=wx.EXPAND)
 
 		self.shortcutRow, self.shortcutLabel, self.shortcutButton, _unused = _labeledRow(
@@ -856,6 +898,7 @@ class InstantAccessItemDialog(wx.Dialog):
 		self.actionsList.Bind(wx.EVT_KEY_DOWN, self.onActionsListKeyDown)
 		self.shortcutButton.Bind(wx.EVT_BUTTON, self.onSetShortcut)
 		self.restrictToAppsCheck.Bind(wx.EVT_CHECKBOX, self.onRestrictionToggle)
+		self.chooseAppButton.Bind(wx.EVT_BUTTON, self.onChooseApp)
 		self.okButton.Bind(wx.EVT_BUTTON, self.onOk)
 		self.Bind(wx.EVT_CHAR_HOOK, self.onCharHook)
 
@@ -876,6 +919,8 @@ class InstantAccessItemDialog(wx.Dialog):
 		appCtrl = wx.TextCtrl(self, wx.ID_ANY)
 		# Translators: Hint shown inside the empty app names field.
 		appCtrl.SetHint(_("notepad, winword"))
+		# Translators: Button that picks a running or installed app name for app restriction.
+		chooseAppButton = wx.Button(self, wx.ID_ANY, _("Choose a&pp…"))
 		row.Add(check, 0, wx.ALIGN_CENTER_VERTICAL)
 		row.Add(
 			appLabel,
@@ -884,7 +929,8 @@ class InstantAccessItemDialog(wx.Dialog):
 			guiHelper.SPACE_BETWEEN_ASSOCIATED_CONTROL_HORIZONTAL,
 		)
 		row.Add(appCtrl, 1, wx.LEFT, guiHelper.SPACE_BETWEEN_ASSOCIATED_CONTROL_HORIZONTAL)
-		return row, check, appLabel, appCtrl
+		row.Add(chooseAppButton, 0, wx.LEFT, guiHelper.SPACE_BETWEEN_ASSOCIATED_CONTROL_HORIZONTAL)
+		return row, check, appLabel, appCtrl, chooseAppButton
 
 	def _loadExistingItem(self, item):
 		self.nameCtrl.SetValue(item.get("name", ""))
@@ -920,7 +966,26 @@ class InstantAccessItemDialog(wx.Dialog):
 		isRestricted = self.restrictToAppsCheck.GetValue()
 		self.appNameLabel.Show(isRestricted)
 		self.appNameCtrl.Show(isRestricted)
+		self.chooseAppButton.Show(isRestricted)
 		self.Layout()
+
+	def onChooseApp(self, event):
+		# Translators: Title of the dialog that chooses an app for shortcut restriction.
+		dialog = ProgramPickerDialog(
+			self,
+			_("Choose an application"),
+			includeShortcuts=False,
+			requireTarget=False,
+		)
+		try:
+			if dialog.ShowModal() == wx.ID_OK and dialog.selectedEntry and dialog.selectedEntry.appName:
+				existing = parseAppNames(self.appNameCtrl.GetValue())
+				chosen = dialog.selectedEntry.appName
+				if chosen not in existing:
+					existing.append(chosen)
+					self.appNameCtrl.SetValue(", ".join(existing))
+		finally:
+			dialog.Destroy()
 
 	def onRestrictionToggle(self, event):
 		isEmpty = not self.appNameCtrl.GetValue().strip()
@@ -1029,6 +1094,74 @@ class InstantAccessItemDialog(wx.Dialog):
 			reserved.update(gestureKey(gesture) for gesture in getAddonGestures(description, fallback))
 		return reserved
 
+	def _isBrowseEnabled(self):
+		if self.browseEnabled is not None:
+			return bool(self.browseEnabled)
+		return bool(self.configManager.getSettings().get("browseEnabled"))
+
+	def _currentAppNameFilter(self):
+		if not self.restrictToAppsCheck.GetValue():
+			return ""
+		return ", ".join(parseAppNames(self.appNameCtrl.GetValue()))
+
+	def _formatBlockingConflict(self, conflictItem, appName):
+		conflictName = conflictItem.get("name", "")
+		if not conflictItem.get("enabled", True):
+			# Translators: Error shown when a shortcut conflicts with a disabled item.
+			return _("This shortcut is already assigned to '{name}' (disabled).").format(name=conflictName)
+		if appName:
+			shared = [
+				app
+				for app in parseAppNames(appName)
+				if app in set(parseAppNames(conflictItem.get("appName", "")))
+			]
+			if shared:
+				# Translators: Error shown when an app-specific shortcut conflicts with an existing item for specific apps.
+				return _("This shortcut is already assigned to '{name}' for {apps}.").format(
+					name=conflictName,
+					apps=", ".join(shared),
+				)
+			# Translators: Error shown when an app-specific shortcut conflicts with an existing item.
+			return _("This shortcut is already assigned to '{name}' for this app.").format(name=conflictName)
+		# Translators: Error shown when a global shortcut conflicts with an existing item.
+		return _("This global shortcut is already assigned to '{name}'.").format(name=conflictName)
+
+	def _collectShortcutWarnings(self, normalizedGesture, appName):
+		"""Return (blockingError, warningMessages) for *normalizedGesture* under *appName*."""
+		excludeName = self.existingItem["name"] if self.existingItem else ""
+		warnings = []
+		for other in self.configManager.findGestureMatches(normalizedGesture, excludeName=excludeName):
+			otherApp = other.get("appName", "")
+			if appNamesConflict(otherApp, appName):
+				return self._formatBlockingConflict(other, appName), []
+			# Disabled items do not run in the layer, so they never take priority over another scope.
+			if not other.get("enabled", True):
+				continue
+			otherName = other.get("name", "")
+			if appName and not otherApp:
+				# Translators: Warning when an app-specific shortcut overlaps an existing global item.
+				warnings.append(
+					_(
+						"This shortcut is also used globally by '{name}'. Your app-specific item will take priority in its app.",
+					).format(name=otherName)
+				)
+			elif not appName and otherApp:
+				# Translators: Warning when a global shortcut overlaps an app-specific item.
+				warnings.append(
+					_(
+						"This shortcut is also used by '{name}' in {apps}. That item will take priority there.",
+					).format(name=otherName, apps=otherApp)
+				)
+		browseKeys = {gestureKey(key) for key in BROWSE_GESTURES}
+		if self._isBrowseEnabled() and gestureKey(normalizedGesture) in browseKeys:
+			# Translators: Warning when a shortcut overrides a layer browsing key.
+			warnings.append(
+				_(
+					"This key is used to browse items in instant Access mode. Assigning it here will override browsing for this key.",
+				)
+			)
+		return "", warnings
+
 	def onSetShortcut(self, event):
 		dialog = ShortcutCaptureDialog(self)
 		try:
@@ -1052,6 +1185,15 @@ class InstantAccessItemDialog(wx.Dialog):
 			# Translators: Error shown when the captured key is not a valid NVDA gesture.
 			gui.messageBox(_("Invalid shortcut key."), ERROR_CAPTION, wx.OK | wx.ICON_ERROR)
 			return
+		blockingError, warnings = self._collectShortcutWarnings(gestureName, self._currentAppNameFilter())
+		if blockingError:
+			gui.messageBox(blockingError, ERROR_CAPTION, wx.OK | wx.ICON_ERROR)
+			return
+		if warnings:
+			# Translators: Prompt asking whether to keep a shortcut despite non-blocking overlap warnings.
+			prompt = "\n\n".join(warnings) + "\n\n" + _("Use this shortcut anyway?")
+			if gui.messageBox(prompt, CONFIRM_CAPTION, wx.YES_NO | wx.ICON_QUESTION) != wx.YES:
+				return
 		self.gesture = gestureName
 		self.updateShortcutLabel()
 
@@ -1116,16 +1258,11 @@ class InstantAccessItemDialog(wx.Dialog):
 			excludeName=excludeName,
 		)
 		if conflictItem:
-			conflictName = conflictItem.get("name", "")
-			if appName:
-				# Translators: Error shown when an app-specific shortcut conflicts with an existing item.
-				msg = _("This shortcut is already assigned to '{name}' for this app.").format(
-					name=conflictName,
-				)
-			else:
-				# Translators: Error shown when a global shortcut conflicts with an existing item.
-				msg = _("This global shortcut is already assigned to '{name}'.").format(name=conflictName)
-			gui.messageBox(msg, ERROR_CAPTION, wx.OK | wx.ICON_ERROR)
+			gui.messageBox(
+				self._formatBlockingConflict(conflictItem, appName),
+				ERROR_CAPTION,
+				wx.OK | wx.ICON_ERROR,
+			)
 			return None
 
 		return {

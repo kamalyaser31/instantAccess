@@ -306,7 +306,13 @@ class InstantAccessSettingsPanel(SettingsPanel):
 		return True
 
 	def _runItemDialog(self, title, existingItem=None, oldName=None):
-		dialog = InstantAccessItemDialog(self, self.configManager, title, existingItem=existingItem)
+		dialog = InstantAccessItemDialog(
+			self,
+			self.configManager,
+			title,
+			existingItem=existingItem,
+			browseEnabled=self.browseCheckBox.GetValue(),
+		)
 		while dialog.ShowModal() == wx.ID_OK:
 			if self._saveItemResult(dialog.result, oldName=oldName):
 				break
