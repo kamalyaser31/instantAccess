@@ -858,6 +858,15 @@ class InstantAccessItemDialog(wx.Dialog):
 		self.enabledCheck.SetValue(True)
 		sizerHelper.addItem(self.enabledCheck)
 
+		self.keepLayerOpenCheck = wx.CheckBox(
+			self,
+			wx.ID_ANY,
+			# Translators: Checkbox that keeps instant Access mode open after this item runs so another shortcut can be pressed right away.
+			_("&Keep instant Access mode open after this item runs"),
+		)
+		self.keepLayerOpenCheck.SetValue(False)
+		sizerHelper.addItem(self.keepLayerOpenCheck)
+
 		(
 			self.restrictionRow,
 			self.restrictToAppsCheck,
@@ -942,6 +951,7 @@ class InstantAccessItemDialog(wx.Dialog):
 		self.stopOnErrorCheck.SetValue(bool(item.get("stopOnError", True)))
 		self.announceChoice.SetSelection(ANNOUNCE_VALUES.index(item.get("announceName", ANNOUNCE_VALUES[0])))
 		self.enabledCheck.SetValue(bool(item.get("enabled", True)))
+		self.keepLayerOpenCheck.SetValue(bool(item.get("keepLayerOpen", False)))
 		appName = (item.get("appName", "") or "").strip()
 		if appName:
 			self.restrictToAppsCheck.SetValue(True)
@@ -1272,6 +1282,7 @@ class InstantAccessItemDialog(wx.Dialog):
 			"interval": interval,
 			"stopOnError": self.stopOnErrorCheck.GetValue(),
 			"enabled": self.enabledCheck.GetValue(),
+			"keepLayerOpen": self.keepLayerOpenCheck.GetValue(),
 			"announceName": ANNOUNCE_VALUES[self.announceChoice.GetSelection()],
 			"actions": [dict(action) for action in self.actions],
 		}

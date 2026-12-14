@@ -391,3 +391,32 @@ class DialogTests(unittest.TestCase):
 		picker.filterCtrl.SetFocus.reset_mock()
 		picker._onProgramsLoaded([same])
 		picker.filterCtrl.SetFocus.assert_not_called()
+
+	def test_item_dialog_loads_and_returns_keep_layer_open(self):
+		dlg = dialogs.InstantAccessItemDialog.__new__(dialogs.InstantAccessItemDialog)
+		dlg.existingItem = None
+		dlg.configManager = Mock(getAllNames=Mock(return_value=set()), findGestureConflict=Mock(return_value=None))
+		dlg.gesture = "a"
+		dlg.actions = [{"type": "TextSnippets", "path": "hello", "textAction": "paste"}]
+		dlg.nameCtrl = Mock(GetValue=Mock(return_value="Greeting"))
+		dlg.appNameCtrl = Mock(GetValue=Mock(return_value=""))
+		dlg.restrictToAppsCheck = Mock(GetValue=Mock(return_value=False))
+		dlg.intervalCtrl = Mock(GetValue=Mock(return_value="0"))
+		dlg.stopOnErrorCheck = Mock(GetValue=Mock(return_value=True))
+		dlg.enabledCheck = Mock(GetValue=Mock(return_value=True))
+		dlg.keepLayerOpenCheck = Mock(GetValue=Mock(return_value=True))
+		dlg.announceChoice = Mock(GetSelection=Mock(return_value=0))
+
+		result = dlg.validate()
+		self.assertIsNotNone(result)
+		self.assertTrue(result["keepLayerOpen"])
+
+		dlg._loadExistingItem(
+			{
+				"name": "Greeting",
+				"gestures": ["kb:a"],
+				"actions": dlg.actions,
+				"keepLayerOpen": True,
+			}
+		)
+		dlg.keepLayerOpenCheck.SetValue.assert_called_with(True)

@@ -394,6 +394,35 @@ class BrowseLayerTests(unittest.TestCase):
 		instance.activateInstantMode(speak=True)
 		self.assertEqual(self.messages[-1], "instant Access On. 1 commands loaded")
 
+	def test_keep_layer_open_chains_items_and_passes_session_state(self):
+		first = storedItem("Greeting", "kb:a")
+		first["keepLayerOpen"] = True
+		second = storedItem("Basmalah", "kb:s")
+		instance = self.makePlugin([first, second])
+
+		self.press(instance, "runInstantItem", "kb:a")
+		self.assertTrue(instance.instantMode)
+		firstSession = instance.executionQueue.submit.call_args.kwargs.get("chainState")
+		self.assertIsNotNone(firstSession)
+
+		# Follow-up item without keepLayerOpen closes the layer but keeps the same chain session.
+		self.press(instance, "runInstantItem", "kb:s")
+		self.assertFalse(instance.instantMode)
+		secondSession = instance.executionQueue.submit.call_args.kwargs.get("chainState")
+		self.assertIs(secondSession, firstSession)
+
+		# Re-opening the layer starts a brand new chain session.
+		instance.activateInstantMode(speak=False)
+		self.press(instance, "runInstantItem", "kb:a")
+		newSession = instance.executionQueue.submit.call_args.kwargs.get("chainState")
+		self.assertIsNotNone(newSession)
+		self.assertIsNot(newSession, firstSession)
+
+		# Browse Enter activation also respects keepLayerOpen.
+		self.press(instance, "browseNext")
+		self.press(instance, "browseActivate")
+		self.assertTrue(instance.instantMode)
+
 
 if __name__ == "__main__":
 	unittest.main()

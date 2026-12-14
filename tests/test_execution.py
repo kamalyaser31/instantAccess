@@ -949,3 +949,39 @@ class ExecutionTests(unittest.TestCase):
 			self.assertTrue(ex.executeInstantAction({"type": "Programs", "path": lnk, "arguments": "/q"}))
 		startfile.assert_called_once_with(lnk, "open", "/q", None)
 		popen.assert_not_called()
+
+	def test_chained_text_snippets_add_single_separating_space_and_reset_on_non_text(self):
+		pasted = []
+		chainState = {"hasInserted": False, "endedWithSpace": False}
+
+		def snippetItem(text, mode="paste"):
+			return {"actions": [{"type": "TextSnippets", "path": text, "textAction": mode}]}
+
+		with (
+			patch.object(ex.api, "getClipData", return_value="", create=True),
+			patch.object(ex.api, "copyToClip", side_effect=lambda text, notify: pasted.append(text) or True),
+			patch.object(ex.keyboard, "send"),
+			patch.object(ex.keyboard, "release_stuck_modifiers"),
+			patch.object(ex, "PASTE_SETTLE_SECONDS", 0),
+		):
+			# Two consecutive snippets insert a separating space automatically.
+			self.assertTrue(ex.executeInstantItem(snippetItem("السلام عليكم"), chainState=chainState))
+			self.assertTrue(ex.executeInstantItem(snippetItem("بسم الله"), chainState=chainState))
+			# Leading or trailing whitespace avoids duplicate spaces.
+			self.assertTrue(ex.executeInstantItem(snippetItem(" ورحمة الله "), chainState=chainState))
+			self.assertTrue(ex.executeInstantItem(snippetItem("وبركاته"), chainState=chainState))
+			# Copy mode neither adds a space nor breaks the chain.
+			self.assertTrue(ex.executeInstantItem(snippetItem("copied", mode="copy"), chainState=chainState))
+			self.assertTrue(ex.executeInstantItem(snippetItem("تابع"), chainState=chainState))
+			# A non-text action resets the chain so the next snippet has no leading space.
+			self.assertTrue(
+				ex.executeInstantItem(
+					{"actions": [{"type": "Keystrokes", "path": "enter", "pressDelay": 0}]},
+					chainState=chainState,
+				)
+			)
+			self.assertTrue(ex.executeInstantItem(snippetItem("سطر جديد"), chainState=chainState))
+		self.assertEqual(
+			pasted,
+			["السلام عليكم", " بسم الله", " ورحمة الله ", "وبركاته", "copied", " تابع", "سطر جديد"],
+		)

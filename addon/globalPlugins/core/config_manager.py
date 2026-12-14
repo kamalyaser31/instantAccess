@@ -75,6 +75,7 @@ class ConfigManager:
 			"interval": storedItem.get("interval", 0.0),
 			"stopOnError": storedItem.get("stopOnError", True),
 			"enabled": storedItem.get("enabled", True),
+			"keepLayerOpen": storedItem.get("keepLayerOpen", False),
 			"announceName": storedItem.get("announceName", ANNOUNCE_VALUES[0]),
 			"actions": [self._actionToPublic(action) for action in storedItem["actions"]],
 			"gestures": [gesture] if gesture else [],
@@ -108,6 +109,7 @@ class ConfigManager:
 		stopOnError=True,
 		enabled=True,
 		announceName=ANNOUNCE_VALUES[0],
+		keepLayerOpen=False,
 	):
 		item = {
 			"name": name,
@@ -115,6 +117,7 @@ class ConfigManager:
 			"interval": interval,
 			"stopOnError": bool(stopOnError),
 			"enabled": bool(enabled),
+			"keepLayerOpen": bool(keepLayerOpen),
 			"announceName": announceName,
 			"actions": [self._buildStoredAction(action) for action in actions],
 		}
@@ -179,6 +182,7 @@ class ConfigManager:
 		stopOnError=True,
 		enabled=True,
 		announceName=ANNOUNCE_VALUES[0],
+		keepLayerOpen=False,
 	):
 		"""Add an item, or replace oldName at its place; browsing follows the settings order."""
 		config = self._loadConfigForUpdate()
@@ -191,6 +195,7 @@ class ConfigManager:
 			stopOnError=stopOnError,
 			enabled=enabled,
 			announceName=announceName,
+			keepLayerOpen=keepLayerOpen,
 		)
 		items = []
 		replaced = False

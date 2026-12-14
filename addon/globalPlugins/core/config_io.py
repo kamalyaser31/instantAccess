@@ -77,6 +77,8 @@ def _normalizeItem(rawItem):
 		normalizedItem["appName"] = appName
 	if rawItem.get("enabled", True) is False:
 		normalizedItem["enabled"] = False
+	if rawItem.get("keepLayerOpen", False) is True:
+		normalizedItem["keepLayerOpen"] = True
 	if rawItem.get("announceName", ANNOUNCE_VALUES[0]) != ANNOUNCE_VALUES[0]:
 		normalizedItem["announceName"] = rawItem["announceName"]
 	return normalizedItem
@@ -115,6 +117,8 @@ def _validateConfig(rawConfig):
 			raise ValueError("Invalid stopOnError")
 		if not isinstance(item.get("enabled", True), bool):
 			raise ValueError("Invalid enabled")
+		if not isinstance(item.get("keepLayerOpen", False), bool):
+			raise ValueError("Invalid keepLayerOpen")
 		if item.get("announceName", ANNOUNCE_VALUES[0]) not in ANNOUNCE_VALUES:
 			raise ValueError("Invalid announceName")
 		actions = item.get("actions")

@@ -292,6 +292,7 @@ class InstantAccessSettingsPanel(SettingsPanel):
 				stopOnError=result.get("stopOnError", True),
 				enabled=result.get("enabled", True),
 				announceName=result.get("announceName", ANNOUNCE_VALUES[0]),
+				keepLayerOpen=result.get("keepLayerOpen", False),
 			)
 		except (OSError, ValueError) as error:
 			_showSaveError(

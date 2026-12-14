@@ -57,6 +57,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		self.browseGestureScripts = {}
 		self._resetBrowseState()
 		self._keepLayerOpen = False
+		self._chainState = None
 		self.previousAppName = ""
 		if globalVars.appArgs.secure:
 			self.clearGestureBindings()
@@ -122,11 +123,11 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 	def queueTone(self, frequency, duration):
 		wx.CallAfter(tones.beep, frequency, duration)
 
-	def queueRunItemExecution(self, item, preDelay=0):
+	def queueRunItemExecution(self, item, preDelay=0, chainState=None):
 		if not item or not self._enabled:
 			return
 		announce = shouldAnnounceName(item, self.configManager.getSettings()["announceName"])
-		return self.executionQueue.submit(item, preDelay=preDelay, announce=announce)
+		return self.executionQueue.submit(item, preDelay=preDelay, announce=announce, chainState=chainState)
 
 	def _gestureIdentifiers(self, gesture):
 		identifiers = list(getattr(gesture, "normalizedIdentifiers", None) or ())
@@ -230,6 +231,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		instantGestures = self.buildInstantGestures()
 		if self.loadedCommandCount <= 0:
 			self.instantMode = False
+			self._chainState = None
 			self.clearGestureBindings()
 			bindings = {gesture: "toggleInstantMode" for gesture in self.getToggleGestures()}
 			for gesture in self.getReportAppNameGestures():
@@ -240,6 +242,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 				ui.message(_("No commands configured."))
 			return
 		self.instantMode = True
+		self._chainState = {"hasInserted": False, "endedWithSpace": False}
 		self._layerBindings = {gestureKey(g): name for g, name in instantGestures.items() if gestureKey(g)}
 		self.clearGestureBindings()
 		self.bindGestures(instantGestures)
@@ -257,6 +260,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		if not self.instantMode:
 			return
 		self.instantMode = False
+		self._chainState = None
 		self._layerBindings = {}
 		self._resetBrowseState()
 		self.clearGestureBindings()
@@ -314,6 +318,15 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 	def script_exitInstantMode(self, gesture):
 		self.deactivateInstantMode()
 
+	def _dispatchLayerItem(self, item):
+		chainState = self._chainState
+		if item.get("keepLayerOpen"):
+			self._keepLayerOpen = True
+		else:
+			# Tear down the layer before waking the worker so injected keys can never re-trigger layer bindings.
+			self.finishInstantLayer()
+		self.queueRunItemExecution(item, chainState=chainState)
+
 	def script_runInstantItem(self, gesture):
 		# NVDA's normalized identifiers, as used by ScriptableObject.getScript, keep modifier order stable.
 		identifiers = self._gestureIdentifiers(gesture)
@@ -329,9 +342,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 				else:
 					self.script_invalidKey(gesture)
 			return
-		# Tear down the layer before waking the worker so injected keys can never re-trigger layer bindings.
-		self.finishInstantLayer()
-		self.queueRunItemExecution(item)
+		self._dispatchLayerItem(item)
 
 	def _runBrowseFallback(self, identifiers, gesture):
 		for gestureId in identifiers:
@@ -372,8 +383,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			self._rejectLayerKey(_("No item selected."))
 			return
 		item = self.browseItems[self.browseIndex]
-		self.finishInstantLayer()
-		self.queueRunItemExecution(item)
+		self._dispatchLayerItem(item)
 
 	def script_browseHelp(self, gesture):
 		items = self.getBrowseItems()
