@@ -32,7 +32,7 @@ from .constants import (
 	VERBOSITY_VALUES,
 )
 from .executor import ExecutionQueue, setClipboardText
-from .gestures import gestureKey, getAddonGestures
+from .gestures import gestureKey, getAddonGestures, physicalGestureIdentifier
 from .settings_panel import InstantAccessSettingsPanel
 
 addonHandler.initTranslation()
@@ -126,6 +126,13 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		announce = shouldAnnounceName(item, self.configManager.getSettings()["announceName"])
 		return self.executionQueue.submit(item, preDelay=preDelay, announce=announce)
 
+	def _gestureIdentifiers(self, gesture):
+		identifiers = list(getattr(gesture, "normalizedIdentifiers", None) or ())
+		physId = physicalGestureIdentifier(gesture)
+		if physId and physId not in identifiers:
+			identifiers.append(physId)
+		return identifiers
+
 	def getScript(self, gesture):
 		if not self._enabled:
 			return None
@@ -133,10 +140,16 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			return globalPluginHandler.GlobalPlugin.getScript(self, gesture)
 		script = globalPluginHandler.GlobalPlugin.getScript(self, gesture)
 		if not script:
+			physId = physicalGestureIdentifier(gesture)
+			if physId in self.gestureToItems:
+				script = self.script_runInstantItem
+			elif physId in self.browseGestureScripts:
+				script = getattr(self, "script_" + self.browseGestureScripts[physId])
+		if not script:
 			script = self.script_invalidKey
 
 		def wrappedScript(*args, **kwargs):
-			# Browse scripts set this so the layer stays open for the next key.
+			# Browse scripts and unassigned-key notices set this so the layer stays open.
 			self._keepLayerOpen = False
 			try:
 				return script(*args, **kwargs)
@@ -260,13 +273,21 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		if self.instantMode:
 			self.deactivateInstantMode(speak=False)
 
-	def script_invalidKey(self, gesture):
+	def _rejectLayerKey(self, message):
+		self._keepLayerOpen = True
 		if self.isAdvancedVerbosity():
 			self.queueTone(250, 50)
 			return
-		# Translators: Announced when a key with no item is pressed in instant Access mode.
-		ui.message(_("This gesture has no command assigned."))
+		ui.message(message)
 		tones.beep(200, 50)
+
+	def script_invalidKey(self, gesture):
+		# Translators: Announced when a key with no item is pressed in instant Access mode.
+		self._rejectLayerKey(_("This gesture has no command assigned."))
+
+	def _announceUnavailableItem(self):
+		# Translators: Announced when a shortcut belongs only to another application.
+		self._rejectLayerKey(_("No item is available for this shortcut in this application."))
 
 	@scriptHandler.script(
 		category=CATEGORY_LABEL,
@@ -294,15 +315,21 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 
 	def script_runInstantItem(self, gesture):
 		# NVDA's normalized identifiers, as used by ScriptableObject.getScript, keep modifier order stable.
-		identifiers = list(getattr(gesture, "normalizedIdentifiers", None) or ())
+		identifiers = self._gestureIdentifiers(gesture)
 		candidateItems = []
 		for gestureId in identifiers:
 			candidateItems.extend(self.gestureToItems.get(gestureId, []))
 		item = resolveItem(candidateItems, self.getCurrentAppName())
 		if item is None:
 			# The key belongs to an item for another app; let it browse here if it is a browse key.
-			self._runBrowseFallback(identifiers, gesture)
+			if not self._runBrowseFallback(identifiers, gesture):
+				if candidateItems:
+					self._announceUnavailableItem()
+				else:
+					self.script_invalidKey(gesture)
 			return
+		# Tear down the layer before waking the worker so injected keys can never re-trigger layer bindings.
+		self.finishInstantLayer()
 		self.queueRunItemExecution(item)
 
 	def _runBrowseFallback(self, identifiers, gesture):
@@ -310,7 +337,8 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			scriptName = self.browseGestureScripts.get(gestureId)
 			if scriptName:
 				getattr(self, "script_" + scriptName)(gesture)
-				return
+				return True
+		return False
 
 	def getBrowseItems(self):
 		if self.browseItems is None:
@@ -341,7 +369,9 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		if self.browseIndex < 0 or not self.browseItems:
 			self.script_invalidKey(gesture)
 			return
-		self.queueRunItemExecution(self.browseItems[self.browseIndex])
+		item = self.browseItems[self.browseIndex]
+		self.finishInstantLayer()
+		self.queueRunItemExecution(item)
 
 	def script_browseHelp(self, gesture):
 		items = self.getBrowseItems()

@@ -2,6 +2,7 @@ import os
 
 import addonHandler
 import gui
+import inputCore
 import ui
 from gui import guiHelper, nvdaControls
 import wx
@@ -13,6 +14,7 @@ from .constants import (
 	ANNOUNCE_LABELS,
 	ANNOUNCE_VALUES,
 	CONFIRM_CAPTION,
+	DEFAULT_TEXT_SNIPPET_ACTION,
 	ERROR_CAPTION,
 	RESERVED_GESTURES,
 	TEXT_SNIPPET_ACTION_LABELS,
@@ -22,11 +24,12 @@ from .constants import (
 	TYPE_SECTIONS,
 	TYPE_TO_LABEL,
 )
-from .executor import addRecordedKeystroke, expandPath, isValidKeystroke
+from .executor import addRecordedKeystroke, expandPath, isValidKeystroke, suppressModifierMenu
 from .placeholders import actionNeedsContext, findOnPath
 from .timing import parseDelay
 from .gestures import (
 	gestureToKeystroke,
+	keyNameFromVirtualKey,
 	parseAppNames,
 	buildGestureNameFromEvent,
 	formatGestureForDisplay,
@@ -73,8 +76,8 @@ def actionDetails(action, maxLength=50):
 		if itemType == "Keystrokes":
 			return firstLine
 		actionLabel = TEXT_SNIPPET_ACTION_TO_LABEL.get(
-			action.get("textAction", "type"),
-			TEXT_SNIPPET_ACTION_TO_LABEL["type"],
+			action.get("textAction", DEFAULT_TEXT_SNIPPET_ACTION),
+			TEXT_SNIPPET_ACTION_TO_LABEL[DEFAULT_TEXT_SNIPPET_ACTION],
 		)
 		# Translators: Summary of a text snippet action, e.g. "Paste: Hello".
 		return _("{action}: {preview}").format(action=actionLabel, preview=firstLine)
@@ -126,7 +129,7 @@ def actionsNeedSwitchDelay(actions):
 		itemType = action.get("type", "")
 		if itemType == "Keystrokes":
 			return True
-		if itemType == "TextSnippets" and action.get("textAction", "type") in ("type", "paste"):
+		if itemType == "TextSnippets" and action.get("textAction", DEFAULT_TEXT_SNIPPET_ACTION) in ("type", "paste"):
 			return True
 	return False
 
@@ -157,6 +160,8 @@ class ShortcutCaptureDialog(wx.Dialog):
 		if event.GetKeyCode() == wx.WXK_ESCAPE:
 			self.EndModal(wx.ID_CANCEL)
 			return
+		if event.AltDown() or event.MetaDown():
+			suppressModifierMenu()
 		gestureName = buildGestureNameFromEvent(event)
 		if not gestureName:
 			return
@@ -164,8 +169,15 @@ class ShortcutCaptureDialog(wx.Dialog):
 		self.EndModal(wx.ID_OK)
 
 
+_RAW_MODIFIER_VKS = {
+	0x11: "control", 0xA2: "control", 0xA3: "control",
+	0x12: "alt", 0xA4: "alt", 0xA5: "alt",
+	0x10: "shift", 0xA0: "shift", 0xA1: "shift",
+}
+
+
 class KeystrokeRecordDialog(wx.Dialog):
-	"""Records keys as keystroke lines until Escape."""
+	"""Records keys as keystroke lines until Escape without leaking presses to Start or UI buttons."""
 
 	def __init__(self, parent):
 		# Translators: Title of the dialog that records keys for a keystrokes action.
@@ -173,22 +185,88 @@ class KeystrokeRecordDialog(wx.Dialog):
 		self.lines = []
 		# A modifier pressed alone; whether it was alone is known only at the next key.
 		self._pendingModifier = ""
+		self._rawHookRegistered = False
+		self._closed = False
+		self._winPressed = False
+		self._winComboUsed = False
+		self._heldRawModifiers = set()
 		mainSizer = wx.BoxSizer(wx.VERTICAL)
 		# Translators: Instruction in the dialog that records keys for a keystrokes action.
 		label = wx.StaticText(self, wx.ID_ANY, _("Press the keys to record. Escape finishes."))
 		mainSizer.Add(label, 0, wx.ALL, 10)
 		self.SetSizerAndFit(mainSizer)
 		self.Bind(wx.EVT_CHAR_HOOK, self.onKeyDown)
+		self.Bind(wx.EVT_WINDOW_DESTROY, self._onDestroy)
+		self._registerRawKeyHook()
 		self.CentreOnScreen()
+
+	def _registerRawKeyHook(self):
+		decider = getattr(inputCore, "decide_handleRawKey", None)
+		if decider and hasattr(decider, "register"):
+			decider.register(self._onRawKeyDecision)
+			self._rawHookRegistered = True
+
+	def _unregisterRawKeyHook(self):
+		self._closed = True
+		if self._rawHookRegistered:
+			decider = getattr(inputCore, "decide_handleRawKey", None)
+			if decider and hasattr(decider, "unregister"):
+				decider.unregister(self._onRawKeyDecision)
+			self._rawHookRegistered = False
+
+	def EndModal(self, retCode):
+		self._unregisterRawKeyHook()
+		super().EndModal(retCode)
+
+	def _onDestroy(self, event):
+		if event.GetEventObject() is self:
+			self._unregisterRawKeyHook()
+		event.Skip()
+
+	def _onRawKeyDecision(self, vkCode=0, extended=False, pressed=True, injected=False, **_unused):
+		"""Block Windows-key presses from opening Start while recording."""
+		if injected or self._closed:
+			return True
+		if vkCode in _RAW_MODIFIER_VKS:
+			(self._heldRawModifiers.add if pressed else self._heldRawModifiers.discard)(_RAW_MODIFIER_VKS[vkCode])
+			return True
+		if vkCode in (0x5B, 0x5C):
+			if pressed and not self._winPressed:
+				self._winPressed, self._winComboUsed = True, False
+			elif not pressed:
+				tapped = not self._winComboUsed
+				self._winPressed = self._winComboUsed = False
+				if tapped:
+					wx.CallAfter(self._recordAndSpeak, "windows")
+			return False
+		if self._winPressed:
+			if pressed:
+				self._winComboUsed = True
+				mainKey = keyNameFromVirtualKey(vkCode, extended)
+				if mainKey:
+					mods = [m for m in ("control", "alt", "shift") if m in self._heldRawModifiers] + ["windows"]
+					wx.CallAfter(self._recordAndSpeak, gestureToKeystroke("+".join(mods + [mainKey])))
+			return False
+		return True
+
+	def _recordAndSpeak(self, keystroke):
+		if not self._closed:
+			spoken = self._record(keystroke)
+			if spoken:
+				ui.message(spoken)
 
 	def onKeyDown(self, event):
 		keyCode = event.GetKeyCode()
-		modifierNames = {wx.WXK_CONTROL: "control", wx.WXK_ALT: "alt", wx.WXK_SHIFT: "shift"}
-		heldModifiers = {
-			"control": event.ControlDown(),
-			"alt": event.AltDown(),
-			"shift": event.ShiftDown(),
+		modifierNames = {
+			wx.WXK_CONTROL: "control", wx.WXK_ALT: "alt", wx.WXK_SHIFT: "shift",
+			wx.WXK_WINDOWS_LEFT: "windows", wx.WXK_WINDOWS_RIGHT: "windows",
 		}
+		heldModifiers = {
+			"control": event.ControlDown(), "alt": event.AltDown(),
+			"shift": event.ShiftDown(), "windows": event.MetaDown(),
+		}
+		if keyCode in (wx.WXK_ALT, wx.WXK_WINDOWS_LEFT, wx.WXK_WINDOWS_RIGHT) or event.AltDown() or event.MetaDown():
+			suppressModifierMenu()
 		pending = self._pendingModifier
 		self._pendingModifier = ""
 		spoken = []
@@ -199,8 +277,7 @@ class KeystrokeRecordDialog(wx.Dialog):
 			spoken.append(self._record(pending))
 		if keyCode in modifierNames:
 			name = modifierNames[keyCode]
-			othersHeld = any(held for other, held in heldModifiers.items() if other != name)
-			if not othersHeld and not event.MetaDown():
+			if not any(held for other, held in heldModifiers.items() if other != name):
 				self._pendingModifier = name
 		elif keyCode == wx.WXK_ESCAPE:
 			self.EndModal(wx.ID_OK if self.lines else wx.ID_CANCEL)

@@ -180,3 +180,37 @@ class DialogTests(unittest.TestCase):
 		dialog._insertPlaceholder(targetCtrl, "{date}")
 		targetCtrl.WriteText.assert_called_once_with("{date}")
 		targetCtrl.SetFocus.assert_called_once()
+
+	def test_keystroke_recorder_blocks_windows_key_and_unregisters_hook(self):
+		registered = []
+		decider = types.SimpleNamespace(
+			register=registered.append,
+			unregister=lambda fn: registered.remove(fn) if fn in registered else None,
+		)
+		dialog = dialogs.KeystrokeRecordDialog.__new__(dialogs.KeystrokeRecordDialog)
+		dialog.lines = []
+		dialog._pendingModifier = ""
+		dialog._rawHookRegistered = False
+		dialog._closed = False
+		dialog._winPressed = False
+		dialog._winComboUsed = False
+		dialog._heldRawModifiers = set()
+
+		queued = []
+		with (
+			patch.object(dialogs.inputCore, "decide_handleRawKey", decider, create=True),
+			patch.object(wx, "CallAfter", side_effect=lambda fn, *a: queued.append((fn, a))),
+			patch.object(dialogs, "isValidKeystroke", return_value=True),
+		):
+			dialog._registerRawKeyHook()
+			self.assertEqual(len(registered), 1)
+			# Press Win+E: both down and up must be blocked from reaching Windows Start/Explorer.
+			self.assertFalse(dialog._onRawKeyDecision(vkCode=0x5B, scanCode=0x5B, extended=True, pressed=True))
+			self.assertFalse(dialog._onRawKeyDecision(vkCode=0x45, scanCode=0x12, extended=False, pressed=True))
+			self.assertFalse(dialog._onRawKeyDecision(vkCode=0x45, scanCode=0x12, extended=False, pressed=False))
+			self.assertFalse(dialog._onRawKeyDecision(vkCode=0x5B, scanCode=0x5B, extended=True, pressed=False))
+			for fn, args in queued:
+				fn(*args)
+			self.assertEqual(dialog.lines, ["windows+e"])
+			dialog.EndModal(wx.ID_OK)
+			self.assertEqual(registered, [])

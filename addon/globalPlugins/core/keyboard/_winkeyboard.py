@@ -7,14 +7,15 @@ message loop were removed because instant Access never listens to the keyboard.
 """
 
 import ctypes
+import time as _time
 from collections import defaultdict
-from ctypes import POINTER, c_int, c_long, c_uint, c_uint8
+from ctypes import POINTER, c_int, c_long, c_short, c_size_t, c_uint, c_uint8
 from ctypes.wintypes import DWORD, LONG, LPWSTR, WORD
 from threading import Lock
 
 from ._canonical_names import normalize_name
 
-ULONG_PTR = POINTER(DWORD)
+ULONG_PTR = c_size_t
 
 # https://github.com/boppreh/mouse/issues/1
 user32 = ctypes.WinDLL("user32", use_last_error=True)
@@ -87,6 +88,13 @@ ToUnicode.restype = c_int
 SendInput = user32.SendInput
 SendInput.argtypes = [c_uint, POINTER(INPUT), c_int]
 SendInput.restype = c_uint
+
+GetAsyncKeyState = user32.GetAsyncKeyState
+GetAsyncKeyState.argtypes = [c_int]
+GetAsyncKeyState.restype = c_short
+
+MODIFIER_VKS = (0x10, 0xA0, 0xA1, 0x11, 0xA2, 0xA3, 0x12, 0xA4, 0xA5, 0x5B, 0x5C)
+CTRL_VKS = (0x11, 0xA2, 0xA3)
 
 # https://msdn.microsoft.com/en-us/library/windows/desktop/ms646307(v=vs.85).aspx
 MAPVK_VK_TO_CHAR = 2
@@ -485,22 +493,65 @@ def _with_extended_flag(vk, event_type):
 	return event_type | KEYEVENTF_EXTENDEDKEY if vk in EXTENDED_VKS else event_type
 
 
-def _send_event(code, event_type):
+def _code_to_events(code, event_type):
 	if isinstance(code, tuple):
 		scan_code, vk, is_extended = code
-		flags = event_type | (KEYEVENTF_EXTENDEDKEY if is_extended else 0)
-		user32.keybd_event(vk, scan_code, flags, 0)
-	elif code == 541:
-		# Alt-gr is made of ctrl+alt. Just sending even 541 doesn't do anything.
-		user32.keybd_event(0x11, code, event_type, 0)
-		user32.keybd_event(0x12, code, event_type, 0)
-	elif code > 0:
+		return [(vk, scan_code, event_type | (KEYEVENTF_EXTENDEDKEY if is_extended else 0))]
+	if code == 541:
+		return [(0x11, code, event_type), (0x12, code, event_type)]
+	if code > 0:
 		vk = scan_code_to_vk.get(code, 0)
-		user32.keybd_event(vk, code, _with_extended_flag(vk, event_type), 0)
-	else:
-		# Negative scan code is a way to indicate we don't have a scan code,
-		# and the value actually contains the Virtual key code.
-		user32.keybd_event(-code, 0, _with_extended_flag(-code, event_type), 0)
+		return [(vk, code, _with_extended_flag(vk, event_type))]
+	return [(-code, 0, _with_extended_flag(-code, event_type))]
+
+
+def _send_inputs(events):
+	if not events:
+		return
+	inputs = (INPUT * len(events))(
+		*(INPUT(INPUT_KEYBOARD, _INPUTunion(ki=KEYBDINPUT(vk, sc, fl, 0, 0))) for vk, sc, fl in events)
+	)
+	if SendInput(len(events), inputs, c_int(ctypes.sizeof(INPUT))) != len(events):
+		raise OSError("Could not send keyboard input")
+
+
+def _send_event(code, event_type):
+	_send_inputs(_code_to_events(code, event_type))
+
+
+def send_step(codes, do_press=True, do_release=True):
+	"""Send a hotkey step (key downs then key ups in reverse order) atomically via SendInput."""
+	events = [ev for code in codes for ev in _code_to_events(code, 0)] if do_press else []
+	if do_release:
+		events.extend(ev for code in reversed(codes) for ev in _code_to_events(code, KEYEVENTF_KEYUP))
+	_send_inputs(events)
+
+
+def wait_modifiers_released(timeout=0.35, cancel_event=None):
+	"""Wait briefly for user-held modifier keys to be released before injecting hotkeys."""
+	deadline = _time.monotonic() + timeout
+	while _time.monotonic() < deadline and any(GetAsyncKeyState(vk) & 0x8000 for vk in MODIFIER_VKS):
+		if cancel_event is not None:
+			if cancel_event.wait(0.01):
+				return False
+		else:
+			_time.sleep(0.01)
+	return not any(GetAsyncKeyState(vk) & 0x8000 for vk in MODIFIER_VKS)
+
+
+def release_stuck_modifiers(vks=CTRL_VKS):
+	"""Send KEYEVENTF_KEYUP for any modifier virtual keys still logically pressed."""
+	events = [
+		(vk, 0, KEYEVENTF_KEYUP | (KEYEVENTF_EXTENDEDKEY if vk in (0xA3, 0xA5, 0x5B, 0x5C) else 0))
+		for vk in vks
+		if GetAsyncKeyState(vk) & 0x8000
+	]
+	_send_inputs(events)
+
+
+def suppress_modifier_menu():
+	"""Send VK_NONE (0xFF) down/up so releasing Alt or Win does not open the system or Start menu."""
+	_send_inputs([(0xFF, 0, 0), (0xFF, 0, KEYEVENTF_KEYUP)])
 
 
 def press(code):
@@ -508,7 +559,7 @@ def press(code):
 
 
 def release(code):
-	_send_event(code, 2)
+	_send_event(code, KEYEVENTF_KEYUP)
 
 
 def type_unicode(character):
@@ -519,9 +570,9 @@ def type_unicode(character):
 	releases = []
 	for i in range(0, len(surrogates), 2):
 		higher, lower = surrogates[i : i + 2]
-		structure = KEYBDINPUT(0, (lower << 8) + higher, KEYEVENTF_UNICODE, 0, None)
+		structure = KEYBDINPUT(0, (lower << 8) + higher, KEYEVENTF_UNICODE, 0, 0)
 		presses.append(INPUT(INPUT_KEYBOARD, _INPUTunion(ki=structure)))
-		structure = KEYBDINPUT(0, (lower << 8) + higher, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP, 0, None)
+		structure = KEYBDINPUT(0, (lower << 8) + higher, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP, 0, 0)
 		releases.append(INPUT(INPUT_KEYBOARD, _INPUTunion(ki=structure)))
 	inputs = presses + releases
 	nInputs = len(inputs)

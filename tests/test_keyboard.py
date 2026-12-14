@@ -41,13 +41,17 @@ class KeyboardTests(unittest.TestCase):
 			",": [(0, (0x33, 0xBC, 0, ()))],
 			"+": [(0, (0x0D, 0xBB, 0, ()))],
 		}
+		def fake_send_input(count, inputs, size):
+			for i in range(count):
+				ki = inputs[i].union.ki
+				self.sent.append((ki.wVk, ki.wScan, ki.dwFlags, ki.dwExtraInfo))
+			return count
+
 		for patcher in (
 			patch.object(self.backend, "_setup_name_tables"),
 			patch.dict(self.backend.from_name, entries, clear=True),
 			patch.dict(self.backend.scan_code_to_vk, {0x1E: 0x99}, clear=True),
-			patch.object(
-				self.backend.user32, "keybd_event", side_effect=lambda *args: self.sent.append(args)
-			),
+			patch.object(self.backend, "SendInput", side_effect=fake_send_input),
 			patch.object(ex, "keyboard", self.keyboard),
 		):
 			patcher.start()
@@ -181,15 +185,67 @@ class KeyboardTests(unittest.TestCase):
 		)
 
 	def test_failure_releases_the_same_right_modifier(self):
-		def send(vk, scan, flags, extra):
-			if vk == 0x41:
-				raise OSError("input failed")
-			self.sent.append((vk, scan, flags, extra))
+		def send(count, inputs, size):
+			for i in range(count):
+				ki = inputs[i].union.ki
+				if ki.wVk == 0x41:
+					raise OSError("input failed")
+				self.sent.append((ki.wVk, ki.wScan, ki.dwFlags, ki.dwExtraInfo))
+			return count
 
-		with patch.object(self.backend.user32, "keybd_event", side_effect=send):
+		with (
+			patch.object(self.backend, "send_step", None),
+			patch.object(self.backend, "SendInput", side_effect=send),
+		):
 			with self.assertRaises(OSError):
 				self.keyboard.send("right ctrl+a")
 		self.assertEqual(self.sent, [(0xA3, 0x1D, 1, 0), (0xA3, 0x1D, 3, 0)])
+
+	def test_atomic_send_step_uses_single_send_input_call_and_releases_stuck_ctrl(self):
+		calls = []
+
+		def record_send(count, inputs, size):
+			batch = [
+				(
+					inputs[i].union.ki.wVk,
+					inputs[i].union.ki.wScan,
+					inputs[i].union.ki.dwFlags,
+				)
+				for i in range(count)
+			]
+			calls.append(batch)
+			return count
+
+		with patch.object(self.backend, "SendInput", side_effect=record_send):
+			self.keyboard.send("ctrl+v")
+		self.assertEqual(len(calls), 1)
+		self.assertEqual(
+			calls[0],
+			[(0xA2, 0x1D, 0), (0x56, 0x2F, 0), (0x56, 0x2F, 2), (0xA2, 0x1D, 2)],
+		)
+
+		calls.clear()
+		with (
+			patch.object(self.backend, "SendInput", side_effect=record_send),
+			patch.object(self.backend, "GetAsyncKeyState", side_effect=lambda vk: -32768 if vk == 0xA2 else 0),
+		):
+			self.keyboard.release_stuck_modifiers()
+		self.assertEqual(calls, [[(0xA2, 0, 2)]])
+
+	def test_keyboard_injection_runs_inside_nvda_ignore_injection(self):
+		events = []
+
+		class FakeCtx:
+			def __enter__(self):
+				events.append("enter")
+
+			def __exit__(self, *a):
+				events.append("exit")
+
+		fakeHandler = types.SimpleNamespace(ignoreInjection=lambda: FakeCtx())
+		with patch.object(self.keyboard, "_keyboardHandler", fakeHandler):
+			self.keyboard.send("a")
+		self.assertEqual(events, ["enter", "exit"])
 
 	def test_dynamic_mapping_keeps_vk_and_e0_prefix_without_reverse_lookup(self):
 		with patch.dict(self.backend.from_name, {"browser back": [(0, (0xE06A, 0xA6, 0, ()))]}):

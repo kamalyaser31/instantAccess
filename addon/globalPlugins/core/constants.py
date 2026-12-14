@@ -37,10 +37,11 @@ ACTION_FIELDS = {
 	"Keystrokes": "keys",
 }
 
-TEXT_SNIPPET_ACTION_VALUES = ("type", "copy", "paste")
+TEXT_SNIPPET_ACTION_VALUES = ("paste", "type", "copy")
+DEFAULT_TEXT_SNIPPET_ACTION = TEXT_SNIPPET_ACTION_VALUES[0]
 
 # Translators: Action labels for text snippet entries.
-TEXT_SNIPPET_ACTION_LABELS = [_("Type the text"), _("Copy"), _("Paste")]
+TEXT_SNIPPET_ACTION_LABELS = [_("Paste"), _("Type the text"), _("Copy")]
 
 TEXT_SNIPPET_ACTION_TO_LABEL = dict(zip(TEXT_SNIPPET_ACTION_VALUES, TEXT_SNIPPET_ACTION_LABELS))
 

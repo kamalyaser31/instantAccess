@@ -10,10 +10,17 @@ import subprocess
 import time
 import urllib.parse
 
+from .constants import DEFAULT_TEXT_SNIPPET_ACTION
+
 addonHandler.initTranslation()
 
 ALLOWED_VARIABLES = {"date", "time", "clipboard", "selection", "file", "folder"}
 CONTEXT_VARIABLES = {"selection", "file", "folder"}
+CHAT_SHIFT_ENTER_APPS = frozenset(
+	{"telegram", "whatsapp", "discord", "slack", "teams", "ms-teams", "signal", "skype", "viber", "element"}
+)
+_LEADING_DATE_RE = re.compile(r"^\{date\}", re.IGNORECASE)
+_TRAILING_DATE_RE = re.compile(r"\{date\}$", re.IGNORECASE)
 
 
 def extractVariables(text):
@@ -41,8 +48,35 @@ def actionNeedsContext(action):
 	return bool(extractVariables(_placeholderText(action)) & CONTEXT_VARIABLES)
 
 
+def _isInsertedSnippet(action):
+	return (
+		action.get("type") == "TextSnippets"
+		and (action.get("textAction", DEFAULT_TEXT_SNIPPET_ACTION) or DEFAULT_TEXT_SNIPPET_ACTION)
+		.strip()
+		.lower()
+		!= "copy"
+	)
+
+
+def actionNeedsCaretNeighbors(action):
+	if not _isInsertedSnippet(action):
+		return False
+	cleaned = (action.get("path", "") or "").replace("{{", "").replace("}}", "")
+	return bool(_LEADING_DATE_RE.search(cleaned) or _TRAILING_DATE_RE.search(cleaned))
+
+
+def actionNeedsInputInfo(action):
+	if not _isInsertedSnippet(action):
+		return False
+	raw = action.get("path", "") or ""
+	return "\n" in raw or "\r" in raw or bool(extractVariables(raw) & {"clipboard", "selection"})
+
+
 def itemNeedsContext(item):
-	return any(actionNeedsContext(action) for action in item.get("actions", []))
+	return any(
+		actionNeedsContext(a) or actionNeedsCaretNeighbors(a) or actionNeedsInputInfo(a)
+		for a in item.get("actions", [])
+	)
 
 
 def _registryPath():
@@ -83,24 +117,32 @@ def _quotePath(path):
 	return '"' + re.sub(r"(\\+)$", r"\1\1", path) + '"'
 
 
+def _getEditableTextObject():
+	import api
+
+	focusObject = api.getFocusObject()
+	if not focusObject:
+		return None
+	treeInterceptor = getattr(focusObject, "treeInterceptor", None)
+	if (
+		treeInterceptor
+		and getattr(treeInterceptor, "isReady", False)
+		and not getattr(treeInterceptor, "passThrough", True)
+	):
+		return treeInterceptor
+	return focusObject
+
+
 def getSelectionText():
 	"""Read selected text from the focus object or tree interceptor on the main thread."""
 	try:
-		import api
 		import textInfos
 
-		obj = api.getFocusObject()
-		if not obj:
+		target = _getEditableTextObject()
+		if not target:
 			return ""
-		treeInterceptor = getattr(obj, "treeInterceptor", None)
-		if (
-			treeInterceptor
-			and getattr(treeInterceptor, "isReady", False)
-			and not getattr(treeInterceptor, "passThrough", True)
-		):
-			obj = treeInterceptor
-		info = obj.makeTextInfo(textInfos.POSITION_SELECTION)
-		return (getattr(info, "text", "") or "").strip()
+		selectionInfo = target.makeTextInfo(textInfos.POSITION_SELECTION)
+		return (getattr(selectionInfo, "text", "") or "").strip()
 	except Exception as e:
 		log.debugWarning("instantAccess: Could not read selection: %s", e)
 		return ""
@@ -168,15 +210,95 @@ def getExplorerContext():
 	return {"file": "", "folder": "", "fileList": []}
 
 
-def captureContextSnapshot():
-	"""Capture main-thread context (selection, file, folder) before dispatching to worker."""
-	exp = getExplorerContext()
-	return {
-		"selection": getSelectionText(),
-		"file": exp.get("file", ""),
-		"folder": exp.get("folder", ""),
-		"fileList": exp.get("fileList", []),
+def getCaretNeighbors():
+	"""Read the character before and after the caret on the main thread without moving it."""
+	neighbors = {"charBefore": "", "charAfter": ""}
+	try:
+		import textInfos
+
+		target = _getEditableTextObject()
+		if not target:
+			return neighbors
+		caret = target.makeTextInfo(textInfos.POSITION_CARET)
+		unit = getattr(textInfos, "UNIT_CHARACTER", "character")
+		before = caret.copy()
+		if before.move(unit, -1) == -1:
+			before.expand(unit)
+			neighbors["charBefore"] = (getattr(before, "text", "") or "")[:1]
+		after = caret.copy()
+		after.expand(unit)
+		neighbors["charAfter"] = (getattr(after, "text", "") or "")[:1]
+	except Exception as e:
+		log.debugWarning("instantAccess: Could not read caret neighbors: %s", e)
+	return neighbors
+
+
+def getFocusInputInfo():
+	"""Read whether the focused edit control is single-line and its appName on the main thread."""
+	focusInfo = {"isSingleLine": False, "appName": ""}
+	try:
+		import api
+		import controlTypes
+
+		focusObject = api.getFocusObject()
+		if not focusObject:
+			return focusInfo
+		focusInfo["appName"] = (
+			getattr(getattr(focusObject, "appModule", None), "appName", "") or ""
+		).strip().lower()
+		states = getattr(focusObject, "states", None) or set()
+		stateEnum = getattr(controlTypes, "State", None)
+		single = getattr(stateEnum, "SINGLELINE", getattr(controlTypes, "STATE_SINGLELINE", None))
+		multi = getattr(stateEnum, "MULTILINE", getattr(controlTypes, "STATE_MULTILINE", None))
+		focusInfo["isSingleLine"] = bool(single and single in states and not (multi and multi in states))
+	except Exception as e:
+		log.debugWarning("instantAccess: Could not read focus input info: %s", e)
+	return focusInfo
+
+
+def captureContextSnapshot(item=None):
+	"""Capture main-thread context needed by *item* (or selection/Explorer when item is None)."""
+	actions = item.get("actions", []) if item else None
+	needSel = actions is None or any("selection" in extractVariables(_placeholderText(a)) for a in actions)
+	needExp = actions is None or any(extractVariables(_placeholderText(a)) & {"file", "folder"} for a in actions)
+	exp = getExplorerContext() if needExp else {"file": "", "folder": "", "fileList": []}
+	snapshot = {
+		"selection": getSelectionText() if needSel else "",
+		"file": exp["file"],
+		"folder": exp["folder"],
+		"fileList": exp["fileList"],
 	}
+	if actions and any(actionNeedsCaretNeighbors(a) for a in actions):
+		snapshot.update(getCaretNeighbors())
+	if actions and any(actionNeedsInputInfo(a) for a in actions):
+		snapshot.update(getFocusInputInfo())
+	return snapshot
+
+
+def applyDateBoundarySpacing(rawTemplate, resolvedText, context=None):
+	"""Add a separating space when a {date} at the snippet boundary touches non-whitespace text."""
+	if not (rawTemplate and resolvedText and context) or "date" not in extractVariables(rawTemplate):
+		return resolvedText
+	cleaned = rawTemplate.replace("{{", "").replace("}}", "")
+	before = context.get("charBefore", "") or ""
+	after = context.get("charAfter", "") or ""
+	if _LEADING_DATE_RE.search(cleaned) and before and not before.isspace() and not resolvedText[0].isspace():
+		resolvedText = " " + resolvedText
+	if _TRAILING_DATE_RE.search(cleaned) and after and not after.isspace() and not resolvedText[-1].isspace():
+		resolvedText += " "
+	return resolvedText
+
+
+def formatSnippetForTarget(text, context=None, textAction="paste"):
+	"""Adapt line breaks to single-line inputs and chat apps. Returns (formattedText, newlineHotkey)."""
+	normalized = (text or "").replace("\r\n", "\n").replace("\r", "\n")
+	if textAction == "copy":
+		return normalized, "\n"
+	context = context or {}
+	if context.get("isSingleLine") and "\n" in normalized:
+		normalized = re.sub(r"\n+", " ", normalized)
+	appName = (context.get("appName", "") or "").strip().lower()
+	return normalized, ("shift+enter" if textAction == "type" and appName in CHAT_SHIFT_ENTER_APPS else "\n")
 
 
 def validateItemContext(item, context=None):

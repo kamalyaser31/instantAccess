@@ -18,6 +18,7 @@ from .constants import (
 	CONFIRM_CAPTION,
 	ANNOUNCE_VALUES,
 	DEFAULT_SETTINGS,
+	DEFAULT_TEXT_SNIPPET_ACTION,
 	TEXT_SNIPPET_ACTION_VALUES,
 	TYPE_SECTIONS,
 	VERBOSITY_VALUES,
@@ -135,7 +136,10 @@ def _validateConfig(rawConfig):
 					raise ValueError(f"Invalid action {optionalField}")
 			if not isinstance(data.get("runAsAdmin", False), bool):
 				raise ValueError("Invalid action runAsAdmin")
-			if itemType == "TextSnippets" and data.get("action", "type") not in TEXT_SNIPPET_ACTION_VALUES:
+			if (
+				itemType == "TextSnippets"
+				and data.get("action", DEFAULT_TEXT_SNIPPET_ACTION) not in TEXT_SNIPPET_ACTION_VALUES
+			):
 				raise ValueError("Invalid snippet action")
 			for timingField in ("typingDelay", "pressDelay"):
 				if timingField in data:
