@@ -357,6 +357,24 @@ class DialogTests(unittest.TestCase):
 				found = [e.name for e in programs._readStartMenuShortcuts()]
 		self.assertEqual(sorted(found), ["Telegram", "Voice Helper"])
 
+		# Store apps replace their own version-bound paths, and a running one is listed once.
+		storeTarget = "shell:AppsFolder\\Microsoft.WindowsNotepad_8wekyb3d8bbwe!App"
+		versionedPath = "C:\\Program Files\\WindowsApps\\Microsoft.WindowsNotepad_11.2_x64\\Notepad.exe"
+		appPath = programs.ProgramEntry("Notepad", "notepad", versionedPath, "installed")
+		appsFolder = [("Notepad", "Microsoft.WindowsNotepad_8wekyb3d8bbwe!App"), ("Paint 3", "{GUID}\\paint.exe")]
+		with (
+			patch.object(programs.os, "name", "nt"),
+			patch.object(programs, "_readAppPathsFromRegistry", return_value=[appPath]),
+			patch.object(programs, "_readStartMenuShortcuts", return_value=[]),
+			patch.object(programs, "_callWithComObject", return_value=appsFolder),
+		):
+			self.assertEqual([e.target for e in programs.listInstalledPrograms()], [storeTarget])
+			# App restrictions need the process name, which only the registry entry has.
+			self.assertEqual(programs.listInstalledPrograms(includeShortcuts=False), [appPath])
+			running = programs.ProgramEntry("My notes", "notepad", storeTarget, "running")
+			with patch.object(programs, "listRunningPrograms", return_value=[running]):
+				self.assertEqual(programs.listAvailablePrograms(), [running])
+
 		# formatProgramEntry avoids repeating identical running names.
 		same = programs.ProgramEntry("notepad", "notepad", r"C:\Windows\notepad.exe", "running")
 		diff = programs.ProgramEntry("Google Chrome", "chrome", r"C:\Chrome\chrome.exe", "running")

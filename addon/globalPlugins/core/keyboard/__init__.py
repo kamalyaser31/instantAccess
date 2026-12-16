@@ -9,7 +9,7 @@ changes: `write` accepts `cancel_event`, and `send` releases the keys it pressed
 """
 
 import collections as _collections
-from contextlib import contextmanager as _contextmanager
+from contextlib import contextmanager as _contextmanager, nullcontext as _nullcontext
 import re as _re
 import time as _time
 
@@ -24,6 +24,8 @@ from ._canonical_names import normalize_name, sided_modifiers
 # Exceeds NVDA's KeyboardInputGesture._INJECTION_WAIT_TIMEOUT (10ms) to give winInputHook
 # extra headroom under CPU load before ignoreInjected resets to False.
 _INJECTION_SETTLE_SECONDS = 0.02
+# Characters typed under one settle time when no delay is set between them.
+_TYPING_RUN_LENGTH = 20
 
 
 def _should_wait_for_hook():
@@ -155,7 +157,7 @@ def parse_hotkey(hotkey):
 	return tuple(steps)
 
 
-def send(hotkey, do_press=True, do_release=True):
+def send(hotkey, do_press=True, do_release=True, through_nvda=False):
 	"""
 	Sends OS events that perform the given *hotkey* hotkey.
 
@@ -163,13 +165,15 @@ def send(hotkey, do_press=True, do_release=True):
 	(e.g. 'space') or multi-key, multi-step hotkey (e.g. 'alt+F4, enter').
 	- `do_press` if true then press events are sent. Defaults to True.
 	- `do_release` if true then release events are sent. Defaults to True.
+	- `through_nvda` if true then NVDA handles the keys as if the user pressed them, so
+	browse mode keys work and caret movement is spoken. Defaults to False.
 
 	Keys are released in the opposite order they were pressed. If sending fails,
 	every key pressed so far is released before the error is raised.
 	"""
 	parsed = parse_hotkey(hotkey)
 	send_step = getattr(_os_keyboard, "send_step", None)
-	with _ignore_nvda_injection():
+	with _nullcontext() if through_nvda else _ignore_nvda_injection():
 		if callable(send_step):
 			for step in parsed:
 				send_step([keys[0] for keys in step], do_press=do_press, do_release=do_release)
@@ -202,20 +206,26 @@ def write(text, delay=0, cancel_event=None, newline_hotkey="\n"):
 
 	Returns False when `cancel_event` is set before the text is complete, otherwise True.
 	"""
-	for letter in text:
+	run_length = 1 if delay else _TYPING_RUN_LENGTH
+	# The settle time after each character is part of the delay the user chose.
+	pause = max(0, delay - (_INJECTION_SETTLE_SECONDS if _should_wait_for_hook() else 0))
+	for run in _re.findall(rf"[\n\b]|[^\n\b]{{1,{run_length}}}", text):
 		if cancel_event is not None and cancel_event.is_set():
 			return False
-		if letter == "\n":
+		if run == "\n":
 			send(newline_hotkey)
-		elif letter == "\b":
-			send(letter)
+		elif run == "\b":
+			send(run)
 		else:
 			with _ignore_nvda_injection():
-				_os_keyboard.type_unicode(letter)
-		if delay:
+				for letter in run:
+					if cancel_event is not None and cancel_event.is_set():
+						return False
+					_os_keyboard.type_unicode(letter)
+		if pause:
 			if cancel_event is not None:
-				if cancel_event.wait(delay):
+				if cancel_event.wait(pause):
 					return False
 			else:
-				_time.sleep(delay)
+				_time.sleep(pause)
 	return True

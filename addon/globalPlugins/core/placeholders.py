@@ -11,6 +11,7 @@ import time
 import urllib.parse
 
 from .constants import DEFAULT_TEXT_SNIPPET_ACTION
+from .programs import readShortcutTarget
 
 addonHandler.initTranslation()
 
@@ -31,6 +32,11 @@ CHAT_SHIFT_ENTER_APPS = frozenset(
 		"element",
 	}
 )
+# IAccessible2 state that Chromium and Firefox set on one-line fields.
+_IA2_STATE_SINGLE_LINE = 0x2000
+# An inserted date stays attached to these, as in (12/16/26) and "12/16/26".
+_NO_SPACE_AFTER_CHARS = frozenset("([{<\"'«“‘")
+_NO_SPACE_BEFORE_CHARS = frozenset(".,;:!?)]}>\"'»”’،؛؟")
 _LEADING_DATE_RE = re.compile(r"^\{date\}", re.IGNORECASE)
 _TRAILING_DATE_RE = re.compile(r"\{date\}$", re.IGNORECASE)
 
@@ -125,6 +131,12 @@ def _isBatchFile(path):
 	"""Resolve the path as the executor does: a bare "npm" can be npm.cmd on the PATH."""
 	cleaned = os.path.expandvars(os.path.expanduser((path or "").strip().strip("'\"")))
 	resolved = cleaned if os.path.exists(cleaned) else (findOnPath(cleaned) or cleaned)
+	if resolved.lower().endswith(".lnk"):
+		# A shortcut to a batch file runs through cmd.exe too; one that cannot be read is not trusted.
+		target = readShortcutTarget(resolved)
+		if target is None:
+			return True
+		resolved = target
 	return resolved.lower().endswith((".bat", ".cmd"))
 
 
@@ -264,6 +276,19 @@ def getCaretNeighbors():
 	return neighbors
 
 
+def _isKnownSingleLine(focusObject):
+	"""True only when the control itself says it has one line.
+
+	NVDA never reports MULTILINE for UIA controls, so a missing state proves nothing there.
+	"""
+	from NVDAObjects.window.edit import EditBase
+
+	if isinstance(focusObject, EditBase):
+		# Windows edit controls carry this in their window style, which NVDA turns into the state.
+		return True
+	return bool((getattr(focusObject, "IA2States", 0) or 0) & _IA2_STATE_SINGLE_LINE)
+
+
 def getFocusInputInfo():
 	"""Read whether the focused edit control is single-line and its appName on the main thread."""
 	focusInfo = {"isSingleLine": False, "appName": ""}
@@ -286,7 +311,9 @@ def getFocusInputInfo():
 		isEditableInput = role in (roleEnum.EDITABLETEXT, roleEnum.PASSWORDEDIT) or (
 			role == roleEnum.COMBOBOX and stateEnum.EDITABLE in states
 		)
-		focusInfo["isSingleLine"] = bool(isEditableInput and stateEnum.MULTILINE not in states)
+		focusInfo["isSingleLine"] = bool(
+			isEditableInput and stateEnum.MULTILINE not in states and _isKnownSingleLine(focusObject)
+		)
 	except Exception as e:
 		log.debugWarning("instantAccess: Could not read focus input info: %s", e)
 	return focusInfo
@@ -318,23 +345,29 @@ def applyDateBoundarySpacing(rawTemplate, resolvedText, context=None):
 	masked = _maskEscapedBraces(rawTemplate)
 	before = context.get("charBefore", "") or ""
 	after = context.get("charAfter", "") or ""
-	if _LEADING_DATE_RE.search(masked) and before and not before.isspace() and not resolvedText[0].isspace():
+	separateBefore = before and not before.isspace() and before not in _NO_SPACE_AFTER_CHARS
+	separateAfter = after and not after.isspace() and after not in _NO_SPACE_BEFORE_CHARS
+	if _LEADING_DATE_RE.search(masked) and separateBefore and not resolvedText[0].isspace():
 		resolvedText = " " + resolvedText
-	if _TRAILING_DATE_RE.search(masked) and after and not after.isspace() and not resolvedText[-1].isspace():
+	if _TRAILING_DATE_RE.search(masked) and separateAfter and not resolvedText[-1].isspace():
 		resolvedText += " "
 	return resolvedText
 
 
 def formatSnippetForTarget(text, context=None, textAction="paste"):
 	"""Adapt line breaks to single-line inputs and chat apps. Returns (formattedText, newlineHotkey)."""
-	normalized = (text or "").replace("\r\n", "\n").replace("\r", "\n")
+	text = text or ""
 	if textAction == "copy":
-		return normalized, "\n"
+		return text, "\n"
 	context = context or {}
-	if context.get("isSingleLine") and "\n" in normalized:
-		normalized = re.sub(r"[ \t]*\n+[ \t]*", " ", normalized)
+	normalized = text.replace("\r\n", "\n").replace("\r", "\n")
+	if context.get("isSingleLine"):
+		text = re.sub(r"[ \t]*\n+[ \t]*", " ", normalized)
+	elif textAction == "type":
+		# Each line break is sent as one key press; pasted text keeps its own line breaks.
+		text = normalized
 	appName = (context.get("appName", "") or "").strip().lower()
-	return normalized, ("shift+enter" if textAction == "type" and appName in CHAT_SHIFT_ENTER_APPS else "\n")
+	return text, ("shift+enter" if textAction == "type" and appName in CHAT_SHIFT_ENTER_APPS else "\n")
 
 
 def validateItemContext(item, context=None):

@@ -1,3 +1,4 @@
+import contextlib
 import importlib.util
 import sys
 import types
@@ -270,6 +271,53 @@ class KeyboardTests(unittest.TestCase):
 			with self.assertRaises(OSError):
 				self.keyboard.send("a")
 		self.assertFalse(state["ignoreInjected"])
+
+	def test_typing_time_matches_the_chosen_delay(self):
+		typed = []
+		with (
+			patch.object(self.backend, "type_unicode", side_effect=typed.append),
+			patch.object(self.keyboard, "_should_wait_for_hook", return_value=True),
+			patch.object(self.keyboard._time, "sleep") as sleep,
+		):
+			self.keyboard._keyboardHandler, original = (
+				types.SimpleNamespace(ignoreInjection=contextlib.nullcontext),
+				self.keyboard._keyboardHandler,
+			)
+			self.addCleanup(setattr, self.keyboard, "_keyboardHandler", original)
+			self.keyboard.write("ab", delay=0.05)
+			self.assertAlmostEqual(sum(c.args[0] for c in sleep.call_args_list), 0.1)
+			sleep.reset_mock()
+			self.keyboard.write("x" * 100)
+			self.assertAlmostEqual(sum(c.args[0] for c in sleep.call_args_list), 0.1)
+		self.assertEqual("".join(typed), "ab" + "x" * 100)
+
+	def test_only_keystroke_actions_are_handled_by_nvda(self):
+		from contextlib import contextmanager
+
+		ignoring = []
+		seen = []
+
+		@contextmanager
+		def fakeIgnoreInjection():
+			ignoring.append(True)
+			yield
+			ignoring.pop()
+
+		def recordSend(count, inputs, size):
+			seen.append(bool(ignoring))
+			return count
+
+		fakeHandler = types.SimpleNamespace(ignoreInjection=fakeIgnoreInjection)
+		with (
+			patch.object(self.keyboard, "_keyboardHandler", fakeHandler),
+			patch.object(self.backend, "SendInput", side_effect=recordSend),
+		):
+			self.assertTrue(ex._sendKeystrokeSequence("home\nshift+end", 0))
+			self.assertEqual(seen, [False, False])
+			seen.clear()
+			self.keyboard.send("ctrl+v")
+			self.keyboard.write("a\nb")
+		self.assertEqual(seen, [True] * 4)
 
 	def test_dynamic_mapping_keeps_vk_and_e0_prefix_without_reverse_lookup(self):
 		with patch.dict(self.backend.from_name, {"browser back": [(0, (0xE06A, 0xA6, 0, ()))]}):
