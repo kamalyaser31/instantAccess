@@ -425,6 +425,122 @@ class BrowseLayerTests(unittest.TestCase):
 		instance.activateInstantMode(speak=True)
 		self.assertEqual(self.messages[-1], "instant Access On. 1 commands loaded")
 
+	def makeKeepOpenPlugin(self, action):
+		item = storedItem("Keys", "kb:1")
+		item["keepLayerOpen"] = True
+		item["actions"] = [action]
+		instance = self.makePlugin([item])
+		future = Mock()
+		instance.executionQueue.submit.return_value = future
+		self.press(instance, "runInstantItem", "kb:1")
+		return instance, future
+
+	def finishItem(self, future):
+		"""Run the callback of a finished item, and the calls it leaves for the main thread."""
+		queued = []
+		with (
+			patch("auditcore.plugin.wx.CallAfter", lambda fn, *a: queued.append((fn, a))),
+			patch("auditcore.plugin.wx.CallLater", lambda ms, fn, *a: fn(*a), create=True),
+		):
+			future.add_done_callback.call_args.args[0](future)
+			for fn, args in queued:
+				fn(*args)
+
+	def test_open_layer_lets_the_keys_of_a_running_item_through(self):
+		letter = types.SimpleNamespace(identifiers=["kb:1"], normalizedIdentifiers=["kb:1"], modifierNames=[])
+		for action in (
+			{"type": "Keystrokes", "data": {"keys": "1"}},
+			{"type": "NvdaCommands", "data": {"commandId": "kb:1"}},
+		):
+			with self.subTest(action=action["type"]):
+				instance, future = self.makeKeepOpenPlugin(action)
+				self.assertTrue(instance.instantMode)
+				self.assertNotIn("kb:1", self.bound)
+				self.assertIn("toggleInstantMode", self.bound.values())
+				with patch.object(globalPluginHandler.GlobalPlugin, "getScript", lambda self, g: None):
+					self.assertIsNone(instance.getScript(letter))
+				self.finishItem(future)
+				self.assertEqual(self.bound["kb:1"], "runInstantItem")
+				with patch.object(globalPluginHandler.GlobalPlugin, "getScript", lambda self, g: None):
+					self.assertIsNotNone(instance.getScript(letter))
+
+	def test_a_layer_closed_during_an_item_stays_closed(self):
+		instance, future = self.makeKeepOpenPlugin({"type": "Keystrokes", "data": {"keys": "1"}})
+		instance.deactivateInstantMode(speak=False)
+		self.finishItem(future)
+		self.assertFalse(instance.instantMode)
+		self.assertNotIn("kb:1", self.bound)
+
+	def test_typed_text_never_runs_an_item_in_an_open_layer(self):
+		instance = self.makePlugin([storedItem("One", "kb:1")])
+		packet = types.SimpleNamespace(
+			identifiers=["kb:1"], normalizedIdentifiers=["kb:1"], modifierNames=[], vkCode=0xE7
+		)
+		with patch.object(globalPluginHandler.GlobalPlugin, "getScript", lambda self, g: Mock()):
+			for busy in (True, False):
+				instance.executionQueue.isBusy.return_value = busy
+				self.assertEqual(instance.getScript(packet) is None, busy)
+
+	def test_keep_layer_open_chains_items_and_passes_session_state(self):
+		first = storedItem("Greeting", "kb:a")
+		first["keepLayerOpen"] = True
+		second = storedItem("Basmalah", "kb:s")
+		instance = self.makePlugin([first, second])
+
+		self.press(instance, "runInstantItem", "kb:a")
+		self.assertTrue(instance.instantMode)
+		firstSession = instance.executionQueue.submit.call_args.kwargs.get("chainState")
+		self.assertIsNotNone(firstSession)
+
+		# Follow-up item without keepLayerOpen closes the layer but keeps the same chain session.
+		self.press(instance, "runInstantItem", "kb:s")
+		self.assertFalse(instance.instantMode)
+		secondSession = instance.executionQueue.submit.call_args.kwargs.get("chainState")
+		self.assertIs(secondSession, firstSession)
+
+		# Re-opening the layer starts a brand new chain session.
+		instance.activateInstantMode(speak=False)
+		self.press(instance, "runInstantItem", "kb:a")
+		newSession = instance.executionQueue.submit.call_args.kwargs.get("chainState")
+		self.assertIsNotNone(newSession)
+		self.assertIsNot(newSession, firstSession)
+
+		# Browse Enter activation also respects keepLayerOpen.
+		self.press(instance, "browseNext")
+		self.press(instance, "browseActivate")
+		self.assertTrue(instance.instantMode)
+
+	def test_toggle_closes_open_layer_immediately_even_when_busy_and_foreground_switch_closes_layer(self):
+		first = storedItem("Greeting", "kb:a")
+		first["keepLayerOpen"] = True
+		instance = self.makePlugin([first])
+		instance.executionQueue.isBusy.return_value = True
+
+		# Pressing NVDA+E while layer is open closes the layer on the first press and cancels busy work.
+		instance.script_toggleInstantMode(None)
+		self.assertFalse(instance.instantMode)
+		instance.executionQueue.cancelCurrent.assert_called_once()
+		self.assertEqual(self.messages[-1], "instant Access Off")
+
+		# Pressing NVDA+E when layer is closed and queue is busy announces Cancelled.
+		instance.executionQueue.cancelCurrent.reset_mock()
+		instance.script_toggleInstantMode(None)
+		self.assertFalse(instance.instantMode)
+		instance.executionQueue.cancelCurrent.assert_called_once()
+		self.assertEqual(self.messages[-1], "Cancelled")
+
+		# Foreground change to a different app auto-closes an open layer; same app keeps it open.
+		instance.executionQueue.isBusy.return_value = False
+		instance.getCurrentAppName = Mock(return_value="notepad")
+		instance.activateInstantMode(speak=False)
+		self.assertTrue(instance.instantMode)
+		nextHandler = Mock()
+		instance.event_foreground(types.SimpleNamespace(appModule=types.SimpleNamespace(appName="notepad")), nextHandler)
+		self.assertTrue(instance.instantMode)
+		instance.event_foreground(types.SimpleNamespace(appModule=types.SimpleNamespace(appName="chrome")), nextHandler)
+		self.assertFalse(instance.instantMode)
+		self.assertEqual(self.messages[-1], "instant Access Off")
+
 
 if __name__ == "__main__":
 	unittest.main()

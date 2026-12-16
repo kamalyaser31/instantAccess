@@ -116,6 +116,11 @@ if (readmeFile := Path("readme.md")).is_file():
 	readmeTarget = env.Command(str(readmePath), str(readmeFile), Copy("$TARGET", "$SOURCE"))
 	env.Depends(addon, readmeTarget)
 
+if (changelogFile := Path("changelog.md")).is_file():
+	changelogPath = docsDir / buildVars.baseLanguage / changelogFile
+	changelogTarget = env.Command(str(changelogPath), str(changelogFile), Copy("$TARGET", "$SOURCE"))
+	env.Depends(addon, changelogTarget)
+
 for mdFile in env.Glob(docsDir/"*/*.md"):
 	# the title of the html file is translated based on the contents of something in the moFile for a language.
 	# Thus, we find the moFile for this language and depend on it if it exists.

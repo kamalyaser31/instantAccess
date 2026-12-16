@@ -42,8 +42,18 @@ addonHandler.initTranslation()
 # Lets focus return to the target window before the chosen item types or presses keys.
 HELP_LIST_RUN_DELAY_SECONDS = 0.3
 
+# Time for the last keys of an item to pass before the layer takes keys again.
+LAYER_RESUME_DELAY_MS = 50
+
+# The key code Windows gives typed text; the character is in the scan code.
+VK_PACKET = 0xE7
+
 
 class GlobalPlugin(globalPluginHandler.GlobalPlugin):
+	# Set while an item that presses keys runs with the layer kept open; a new object for each run.
+	_layerSuspension = None
+	_layerGestures = {}
+
 	def __init__(self):
 		super().__init__()
 		self._enabled = False
@@ -57,6 +67,8 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		self.browseGestureScripts = {}
 		self._resetBrowseState()
 		self._keepLayerOpen = False
+		self._chainState = None
+		self._layerAppName = ""
 		self.previousAppName = ""
 		if globalVars.appArgs.secure:
 			self.clearGestureBindings()
@@ -102,6 +114,10 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		appName = (getattr(obj.appModule, "appName", "") or "").strip().lower()
 		if appName and appName != "nvda":
 			self.previousAppName = appName
+			layerApp = getattr(self, "_layerAppName", "")
+			if getattr(self, "instantMode", False) and layerApp and appName != layerApp:
+				# Switching to another window closes an open layer so it never traps typing silently.
+				self.deactivateInstantMode(speak=True)
 		nextHandler()
 
 	def getPreviousAppName(self):
@@ -122,11 +138,11 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 	def queueTone(self, frequency, duration):
 		wx.CallAfter(tones.beep, frequency, duration)
 
-	def queueRunItemExecution(self, item, preDelay=0):
+	def queueRunItemExecution(self, item, preDelay=0, chainState=None):
 		if not item or not self._enabled:
 			return
 		announce = shouldAnnounceName(item, self.configManager.getSettings()["announceName"])
-		return self.executionQueue.submit(item, preDelay=preDelay, announce=announce)
+		return self.executionQueue.submit(item, preDelay=preDelay, announce=announce, chainState=chainState)
 
 	def _gestureIdentifiers(self, gesture):
 		identifiers = list(getattr(gesture, "normalizedIdentifiers", None) or ())
@@ -138,8 +154,11 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 	def getScript(self, gesture):
 		if not self._enabled:
 			return None
-		if not self.instantMode:
+		if not self.instantMode or self._layerSuspension:
 			return globalPluginHandler.GlobalPlugin.getScript(self, gesture)
+		if getattr(gesture, "vkCode", None) == VK_PACKET and self.executionQueue.isBusy():
+			# Text that a running item types must never run another item.
+			return None
 		script = globalPluginHandler.GlobalPlugin.getScript(self, gesture)
 		if not script:
 			physId = physicalGestureIdentifier(gesture)
@@ -230,17 +249,19 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		instantGestures = self.buildInstantGestures()
 		if self.loadedCommandCount <= 0:
 			self.instantMode = False
-			self.clearGestureBindings()
-			bindings = {gesture: "toggleInstantMode" for gesture in self.getToggleGestures()}
-			for gesture in self.getReportAppNameGestures():
-				bindings[gesture] = "reportCurrentAppName"
-			self.bindGestures(bindings)
+			self._chainState = None
+			self._layerAppName = ""
+			self._bindOutsideLayer()
 			if speak:
 				# Translators: Announced when instant Access mode is turned on but no items exist.
 				ui.message(_("No commands configured."))
 			return
 		self.instantMode = True
+		self._chainState = {"hasInserted": False, "endedWithSpace": False}
+		self._layerAppName = self.getCurrentAppName()
 		self._layerBindings = {gestureKey(g): name for g, name in instantGestures.items() if gestureKey(g)}
+		self._layerGestures = instantGestures
+		self._layerSuspension = None
 		self.clearGestureBindings()
 		self.bindGestures(instantGestures)
 		if speak:
@@ -257,13 +278,12 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		if not self.instantMode:
 			return
 		self.instantMode = False
+		self._chainState = None
+		self._layerAppName = ""
 		self._layerBindings = {}
+		self._layerSuspension = None
 		self._resetBrowseState()
-		self.clearGestureBindings()
-		bindings = {gesture: "toggleInstantMode" for gesture in self.getToggleGestures()}
-		for gesture in self.getReportAppNameGestures():
-			bindings[gesture] = "reportCurrentAppName"
-		self.bindGestures(bindings)
+		self._bindOutsideLayer()
 		if speak:
 			if self.isAdvancedVerbosity():
 				# Translators: Short announcement when instant Access mode turns off (advanced verbosity).
@@ -271,6 +291,21 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			else:
 				# Translators: Announced when instant Access mode turns off.
 				ui.message(_("instant Access Off"))
+
+	def _bindOutsideLayer(self):
+		self.clearGestureBindings()
+		bindings = {gesture: "toggleInstantMode" for gesture in self.getToggleGestures()}
+		for gesture in self.getReportAppNameGestures():
+			bindings[gesture] = "reportCurrentAppName"
+		self.bindGestures(bindings)
+
+	def _resumeLayer(self, suspension):
+		# The layer may have closed, or opened again, while the item was running.
+		if self._layerSuspension is not suspension:
+			return
+		self._layerSuspension = None
+		self.clearGestureBindings()
+		self.bindGestures(self._layerGestures)
 
 	def finishInstantLayer(self):
 		if self.instantMode:
@@ -300,6 +335,11 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 	def script_toggleInstantMode(self, gesture):
 		if not self._enabled:
 			return
+		if self.instantMode:
+			if hasattr(self, "executionQueue") and self.executionQueue.isBusy():
+				self.executionQueue.cancelCurrent()
+			self.deactivateInstantMode()
+			return
 		if hasattr(self, "executionQueue") and self.executionQueue.isBusy():
 			self.executionQueue.cancelCurrent()
 			if self.isAdvancedVerbosity():
@@ -308,13 +348,30 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 				# Translators: Announced when NVDA+E stops a running item.
 				ui.message(_("Cancelled"))
 			return
-		if self.instantMode:
-			self.deactivateInstantMode()
-		else:
-			self.activateInstantMode()
+		self.activateInstantMode()
 
 	def script_exitInstantMode(self, gesture):
 		self.deactivateInstantMode()
+
+	def _dispatchLayerItem(self, item):
+		chainState = self._chainState
+		suspension = None
+		if item.get("keepLayerOpen"):
+			self._keepLayerOpen = True
+			if any(action.get("type") in ("Keystrokes", "NvdaCommands") for action in item.get("actions", [])):
+				# NVDA handles the keys of these actions, so an open layer would catch them as its own.
+				suspension = self._layerSuspension = object()
+				self._bindOutsideLayer()
+		else:
+			# Tear down the layer before waking the worker so injected keys can never re-trigger layer bindings.
+			self.finishInstantLayer()
+		future = self.queueRunItemExecution(item, chainState=chainState)
+		if suspension and future is None:
+			self._resumeLayer(suspension)
+		elif suspension:
+			future.add_done_callback(
+				lambda _future: wx.CallAfter(wx.CallLater, LAYER_RESUME_DELAY_MS, self._resumeLayer, suspension)
+			)
 
 	def script_runInstantItem(self, gesture):
 		# NVDA's normalized identifiers, as used by ScriptableObject.getScript, keep modifier order stable.
@@ -331,9 +388,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 				else:
 					self.script_invalidKey(gesture)
 			return
-		# Tear down the layer before waking the worker so injected keys can never re-trigger layer bindings.
-		self.finishInstantLayer()
-		self.queueRunItemExecution(item)
+		self._dispatchLayerItem(item)
 
 	def _runBrowseFallback(self, identifiers, gesture):
 		for gestureId in identifiers:
@@ -374,8 +429,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			self._rejectLayerKey(_("No item selected."), gesture)
 			return
 		item = self.browseItems[self.browseIndex]
-		self.finishInstantLayer()
-		self.queueRunItemExecution(item)
+		self._dispatchLayerItem(item)
 
 	def script_browseHelp(self, gesture):
 		items = self.getBrowseItems()

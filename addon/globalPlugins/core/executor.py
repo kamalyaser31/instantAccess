@@ -49,6 +49,8 @@ ERROR_ELEVATION_REQUIRED = 740
 ERROR_NO_ASSOCIATION = 1155
 ERROR_CANCELLED = 1223
 CONTEXT_TIMEOUT_SECONDS = 5
+# Closing/attaching punctuation that should not get an automatic leading space when chaining snippets.
+_NO_LEADING_SPACE_CHARS = frozenset(".,;:!?)]}،؛؟»”’")
 
 
 def _isCancelled(cancelEvent):
@@ -162,7 +164,7 @@ class ExecutionQueue:
 			self._runCancelEvent = threading.Event()
 			return True
 
-	def submit(self, item, preDelay=0, announce=True):
+	def submit(self, item, preDelay=0, announce=True, chainState=None):
 		with self._lock:
 			if self.cancelEvent.is_set():
 				return None
@@ -174,7 +176,12 @@ class ExecutionQueue:
 			runCancel = self._runCancelEvent
 			try:
 				future = self._executor.submit(
-					self._run, copy.deepcopy(item), parseDelay(preDelay), announce, runCancel
+					self._run,
+					copy.deepcopy(item),
+					parseDelay(preDelay),
+					announce,
+					runCancel,
+					chainState,
 				)
 			except Exception:
 				self._busyCount -= 1
@@ -199,7 +206,7 @@ class ExecutionQueue:
 					# Translators: Announced when an item stopped because of an unexpected error.
 					queueMessage(_("Error: Could not run the item"))
 
-	def _run(self, item, preDelay, announce=True, runCancel=None):
+	def _run(self, item, preDelay, announce=True, runCancel=None, chainState=None):
 		cancelEvent = (
 			_RunCancelWatcher(self.cancelEvent, runCancel)
 			if runCancel is not None
@@ -212,6 +219,8 @@ class ExecutionQueue:
 			return False
 		if announce and item.get("name"):
 			queueMessage(item["name"])
+		if chainState is not None:
+			return executeInstantItem(item, cancelEvent, context=context, chainState=chainState)
 		return executeInstantItem(item, cancelEvent, context=context)
 
 	def shutdown(self):
@@ -522,7 +531,28 @@ def _sendKeystrokeSequence(keys_text, pressDelay, cancelEvent=None):
 	return True
 
 
-def executeInstantAction(action, cancelEvent=None, context=None):
+def _resolveTextSnippet(action, context=None, prependChainSpace=False):
+	path = action.get("path", "")
+	textAction = action.get("textAction", LEGACY_TEXT_SNIPPET_ACTION)
+	snippet = substitutePlaceholders(path, context=context, getClipboardFn=_getClipboardText, encoding="raw")
+	normalizedAction = (textAction or LEGACY_TEXT_SNIPPET_ACTION).strip().lower()
+	if normalizedAction != "copy":
+		snippet = applyDateBoundarySpacing(path, snippet, context=context)
+	snippet, newlineHotkey = formatSnippetForTarget(
+		snippet, context=context, textAction=normalizedAction
+	)
+	if (
+		normalizedAction != "copy"
+		and prependChainSpace
+		and snippet
+		and not snippet[0].isspace()
+		and snippet[0] not in _NO_LEADING_SPACE_CHARS
+	):
+		snippet = " " + snippet
+	return snippet, newlineHotkey, normalizedAction
+
+
+def executeInstantAction(action, cancelEvent=None, context=None, prependChainSpace=False, chainTracker=None):
 	"""Execute a single instant action based on its type. Returns True on success, False on failure.
 
 	*action* is a dict with keys: type, path, arguments, textAction, typingDelay, pressDelay.
@@ -533,7 +563,6 @@ def executeInstantAction(action, cancelEvent=None, context=None):
 	path = action.get("path", "")
 	arguments = action.get("arguments", "")
 	runAsAdmin = action.get("runAsAdmin", False)
-	textAction = action.get("textAction", LEGACY_TEXT_SNIPPET_ACTION)
 	pressDelay = action.get("pressDelay", 0.05)
 
 	if itemType == "Websites":
@@ -562,14 +591,13 @@ def executeInstantAction(action, cancelEvent=None, context=None):
 		return _executeNvdaAction((path or "").strip(), cancelEvent)
 
 	if itemType == "TextSnippets":
-		snippet = substitutePlaceholders(path, context=context, getClipboardFn=_getClipboardText, encoding="raw")
-		normalizedAction = (textAction or LEGACY_TEXT_SNIPPET_ACTION).strip().lower()
-		if normalizedAction != "copy":
-			snippet = applyDateBoundarySpacing(path, snippet, context=context)
-		snippet, newlineHotkey = formatSnippetForTarget(
-			snippet, context=context, textAction=normalizedAction
+		snippet, newlineHotkey, normalizedAction = _resolveTextSnippet(
+			action, context=context, prependChainSpace=prependChainSpace
 		)
-		return _executeTextSnippet(action, snippet, cancelEvent=cancelEvent, newlineHotkey=newlineHotkey)
+		succeeded = _executeTextSnippet(action, snippet, cancelEvent=cancelEvent, newlineHotkey=newlineHotkey)
+		if succeeded and chainTracker is not None and normalizedAction != "copy" and snippet:
+			chainTracker["lastText"] = snippet
+		return succeeded
 
 	if itemType == "Keystrokes":
 		if keyboard is None:
@@ -677,7 +705,7 @@ def executeInstantAction(action, cancelEvent=None, context=None):
 	return False
 
 
-def executeInstantItem(item, cancelEvent=None, context=None):
+def executeInstantItem(item, cancelEvent=None, context=None, chainState=None):
 	"""Execute all actions within an instant item."""
 	if not item:
 		return False
@@ -694,38 +722,79 @@ def executeInstantItem(item, cancelEvent=None, context=None):
 		# Translators: Announced when the stored interval between actions is invalid.
 		queueMessage(_("Interval must be a valid number."))
 		return False
+	prependChainSpace = bool(
+		chainState and chainState.get("hasInserted") and not chainState.get("endedWithSpace")
+	)
+	chainTracker = {} if chainState is not None else None
+	brokeChain = False
 	allSucceeded = True
-	for index, action in enumerate(actions):
-		if _isCancelled(cancelEvent):
-			return False
-		try:
-			if not _wait(action.get("delay", 0.0), cancelEvent):
+	try:
+		for index, action in enumerate(actions):
+			if _isCancelled(cancelEvent):
 				return False
-			actionContext = context
-			if index > 0 and actionNeedsCaretNeighbors(action):
-				refreshed = dict(context or {})
-				try:
-					refreshed.update(_runOnGuiThread(getCaretNeighbors, cancelEvent=cancelEvent))
-				except Exception:
-					pass
-				actionContext = refreshed
-			success = executeInstantAction(action, cancelEvent, context=actionContext)
-		except TimeoutError:
-			return False
-		except Exception:
-			log.exception("instantAccess: Action %d failed for item '%s'", index, item.get("name"))
-			# Translators: Announced when an action raised an unexpected error.
-			queueMessage(_("Error: Could not run the action"))
-			success = False
-		allSucceeded = allSucceeded and success
-		if not success and stopOnError:
-			log.warning(
-				"instantAccess: Action %d failed, stopping sequence for item '%s'",
-				index,
-				item.get("name"),
+			actionType = action.get("type", "")
+			isTextInsert = (
+				actionType == "TextSnippets"
+				and (
+					action.get("textAction", LEGACY_TEXT_SNIPPET_ACTION) or LEGACY_TEXT_SNIPPET_ACTION
+				).strip().lower()
+				!= "copy"
 			)
-			return False
-		if index < len(actions) - 1 and interval > 0:
-			if not _wait(interval, cancelEvent):
+			try:
+				if not _wait(action.get("delay", 0.0), cancelEvent):
+					return False
+				actionContext = context
+				if index > 0 and actionNeedsCaretNeighbors(action):
+					refreshed = dict(context or {})
+					try:
+						refreshed.update(_runOnGuiThread(getCaretNeighbors, cancelEvent=cancelEvent))
+					except Exception:
+						pass
+					actionContext = refreshed
+				if actionType == "TextSnippets":
+					success = executeInstantAction(
+						action,
+						cancelEvent,
+						context=actionContext,
+						prependChainSpace=prependChainSpace and isTextInsert,
+						chainTracker=chainTracker,
+					)
+				else:
+					success = executeInstantAction(action, cancelEvent, context=actionContext)
+			except TimeoutError:
 				return False
-	return allSucceeded
+			except Exception:
+				log.exception("instantAccess: Action %d failed for item '%s'", index, item.get("name"))
+				# Translators: Announced when an action raised an unexpected error.
+				queueMessage(_("Error: Could not run the action"))
+				success = False
+			if isTextInsert:
+				if success:
+					prependChainSpace = False
+					brokeChain = False
+			elif actionType != "TextSnippets" and success:
+				prependChainSpace = False
+				brokeChain = True
+				if chainTracker is not None:
+					chainTracker.pop("lastText", None)
+			allSucceeded = allSucceeded and success
+			if not success and stopOnError:
+				log.warning(
+					"instantAccess: Action %d failed, stopping sequence for item '%s'",
+					index,
+					item.get("name"),
+				)
+				return False
+			if index < len(actions) - 1 and interval > 0:
+				if not _wait(interval, cancelEvent):
+					return False
+		return allSucceeded
+	finally:
+		if chainState is not None:
+			lastText = chainTracker.get("lastText") if chainTracker else None
+			if lastText:
+				chainState["hasInserted"] = True
+				chainState["endedWithSpace"] = lastText[-1].isspace()
+			elif brokeChain:
+				chainState["hasInserted"] = False
+				chainState["endedWithSpace"] = False

@@ -1,3 +1,4 @@
+import contextlib
 import importlib.util
 import sys
 import types
@@ -270,6 +271,25 @@ class KeyboardTests(unittest.TestCase):
 			with self.assertRaises(OSError):
 				self.keyboard.send("a")
 		self.assertFalse(state["ignoreInjected"])
+
+	def test_typing_time_matches_the_chosen_delay(self):
+		typed = []
+		with (
+			patch.object(self.backend, "type_unicode", side_effect=typed.append),
+			patch.object(self.keyboard, "_should_wait_for_hook", return_value=True),
+			patch.object(self.keyboard._time, "sleep") as sleep,
+		):
+			self.keyboard._keyboardHandler, original = (
+				types.SimpleNamespace(ignoreInjection=contextlib.nullcontext),
+				self.keyboard._keyboardHandler,
+			)
+			self.addCleanup(setattr, self.keyboard, "_keyboardHandler", original)
+			self.keyboard.write("ab", delay=0.05)
+			self.assertAlmostEqual(sum(c.args[0] for c in sleep.call_args_list), 0.1)
+			sleep.reset_mock()
+			self.keyboard.write("x" * 100)
+			self.assertAlmostEqual(sum(c.args[0] for c in sleep.call_args_list), 0.1)
+		self.assertEqual("".join(typed), "ab" + "x" * 100)
 
 	def test_only_keystroke_actions_are_handled_by_nvda(self):
 		from contextlib import contextmanager
