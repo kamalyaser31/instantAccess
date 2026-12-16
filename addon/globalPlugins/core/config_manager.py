@@ -137,19 +137,23 @@ class ConfigManager:
 		"""Get all configured item names."""
 		return {item.get("name", "") for item in self.getItems()}
 
-	def findGestureConflict(self, gesture, appName="", excludeName=""):
-		"""Find if a gesture conflicts with an existing item."""
+	def findGestureMatches(self, gesture, excludeName=""):
+		"""Return all existing items assigned to *gesture*, excluding *excludeName*."""
 		normalizedGesture = gestureKey(gesture)
 		if not normalizedGesture:
-			return None
-		for item in self.getItems():
-			if excludeName and item.get("name", "") == excludeName:
-				continue
-			for itemGesture in item.get("gestures", []):
-				if gestureKey(itemGesture) != normalizedGesture:
-					continue
-				if appNamesConflict(item.get("appName", ""), appName):
-					return item
+			return []
+		return [
+			item
+			for item in self.getItems()
+			if (not excludeName or item.get("name", "") != excludeName)
+			and any(gestureKey(itemGesture) == normalizedGesture for itemGesture in item.get("gestures", []))
+		]
+
+	def findGestureConflict(self, gesture, appName="", excludeName=""):
+		"""Find if a gesture conflicts with an existing item."""
+		for item in self.findGestureMatches(gesture, excludeName=excludeName):
+			if appNamesConflict(item.get("appName", ""), appName):
+				return item
 		return None
 
 	def getUniqueItemName(self, baseName):

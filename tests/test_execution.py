@@ -526,6 +526,14 @@ class ExecutionTests(unittest.TestCase):
 		with patch.object(ex.wx, "CallAfter"):
 			self.assertEqual(ex._captureContextOnMainThread(cancelEvent), {})
 
+	def test_a_shortcut_to_a_batch_file_also_refuses_variables(self):
+		import auditcore.placeholders as ph
+
+		cases = (("C:\\tools\\run.BAT", True), ("C:\\tools\\run.exe", False), ("", False), (None, True))
+		for target, isBatch in cases:
+			with self.subTest(target=target), patch.object(ph, "readShortcutTarget", return_value=target):
+				self.assertEqual(ph._isBatchFile("C:\\menu\\run.lnk"), isBatch)
+
 	def test_a_batch_file_found_on_the_path_also_refuses_variables(self):
 		import auditcore.placeholders as ph
 
@@ -943,3 +951,40 @@ class ExecutionTests(unittest.TestCase):
 							)
 						)
 					self.assertEqual(outputs, [(0, "[alpha]\n[beta gamma]", "")])
+
+	def test_shell_targets_and_shortcuts_launch_safely_without_forcing_working_dir(self):
+		for target, expected in (
+			(r"shell:AppsFolder\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App", True),
+			("ms-settings:sound", True),
+			("tel:12345", True),
+			("ms-call:123", True),
+			("calculator:", True),
+			(r"C:\Windows\notepad.exe", False),
+			("localhost:8080", False),
+			("example.com:8080/page", False),
+			(r"C:\Tools\app.lnk", False),
+		):
+			with self.subTest(target=target):
+				self.assertEqual(ex.isShellTarget(target), expected)
+
+		# Virtual shell target bypasses expandvars and rejects runAsAdmin cleanly.
+		uwp = r"shell:AppsFolder\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"
+		with (
+			patch.object(ex.os.path, "exists", return_value=False),
+			patch.object(ex.os, "startfile", create=True) as startfile,
+		):
+			self.assertTrue(ex.executeInstantAction({"type": "Programs", "path": uwp}))
+			startfile.assert_called_once_with(uwp)
+			self.assertFalse(ex.executeInstantAction({"type": "Programs", "path": uwp, "runAsAdmin": True}))
+		self.assertIn("cannot be run as administrator", self.messages[-1])
+
+		# .lnk shortcut with arguments passes workingDir=None so the shortcut's own directory is preserved.
+		lnk = r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Word.lnk"
+		with (
+			patch.object(ex.os.path, "exists", return_value=True),
+			patch.object(ex.os, "startfile", create=True) as startfile,
+			patch.object(ex.subprocess, "Popen") as popen,
+		):
+			self.assertTrue(ex.executeInstantAction({"type": "Programs", "path": lnk, "arguments": "/q"}))
+		startfile.assert_called_once_with(lnk, "open", "/q", None)
+		popen.assert_not_called()

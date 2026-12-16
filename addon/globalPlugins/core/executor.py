@@ -269,6 +269,23 @@ def expandPath(rawPath):
 	return os.path.expandvars(os.path.expanduser(cleaned))
 
 
+def isShellTarget(path):
+	"""True for virtual Windows shell targets (shell:... and custom URI schemes like ms-settings: or tel:)."""
+	cleaned = (path or "").strip().strip("'\"")
+	if not cleaned:
+		return False
+	if cleaned.lower().startswith("shell:"):
+		return True
+	# Reject bare host:port addresses (localhost:8080, example.com:8080/page) and Windows drive letters (C:\).
+	if re.match(r"^(?:localhost|[^:/\\]+\.[^:/\\]+):\d+(?:/|$)", cleaned, re.IGNORECASE):
+		return False
+	return bool(re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]+:", cleaned))
+
+
+def _usesShellLaunch(path):
+	return isShellTarget(path) or (path or "").lower().endswith((".lnk", ".appref-ms"))
+
+
 def queueMessage(message):
 	"""Queue a message to be displayed on the main thread."""
 	if message:
@@ -566,7 +583,9 @@ def executeInstantAction(action, cancelEvent=None, context=None):
 			return False
 		return _sendKeystrokeSequence(keys_text, pressDelay, cancelEvent)
 
-	resolvedPath = expandPath(path or "")
+	rawTarget = (path or "").strip().strip("'\"")
+	shellTarget = itemType == "Programs" and isShellTarget(rawTarget)
+	resolvedPath = rawTarget if shellTarget else expandPath(path or "")
 	if not resolvedPath:
 		emptyMessages = {
 			# Translators: Announced when a folder action has no path.
@@ -602,7 +621,11 @@ def executeInstantAction(action, cancelEvent=None, context=None):
 			return False
 
 	if itemType == "Programs":
-		if not os.path.exists(resolvedPath):
+		if shellTarget and runAsAdmin:
+			# Translators: Announced when Run as administrator is enabled on a shell or Store app target.
+			queueMessage(_("Error: Shell and Store app targets cannot be run as administrator"))
+			return False
+		if not shellTarget and not os.path.exists(resolvedPath):
 			whichPath = findOnPath(resolvedPath)
 			if whichPath:
 				resolvedPath = whichPath
@@ -615,10 +638,17 @@ def executeInstantAction(action, cancelEvent=None, context=None):
 			argumentsText = substitutePlaceholders(
 				rawArgs, context=context, getClipboardFn=_getClipboardText, encoding="argument"
 			)
-			workingDir = os.path.dirname(resolvedPath) or None
+			usesShell = _usesShellLaunch(resolvedPath)
+			# Preserve a .lnk shortcut's own configured working directory instead of forcing the Start Menu folder.
+			workingDir = None if usesShell else (os.path.dirname(resolvedPath) or None)
 			is_batch = resolvedPath.lower().endswith((".bat", ".cmd"))
 			if runAsAdmin:
 				os.startfile(resolvedPath, "runas", argumentsText, workingDir)
+			elif usesShell:
+				if argumentsText:
+					os.startfile(resolvedPath, "open", argumentsText, None)
+				else:
+					os.startfile(resolvedPath)
 			elif is_batch:
 				# cmd.exe needs its own outer quoting; arguments remain a command-line string.
 				systemRoot = os.environ.get("SystemRoot", os.environ.get("windir", r"C:\Windows"))

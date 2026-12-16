@@ -11,6 +11,7 @@ import time
 import urllib.parse
 
 from .constants import DEFAULT_TEXT_SNIPPET_ACTION
+from .programs import readShortcutTarget
 
 addonHandler.initTranslation()
 
@@ -130,6 +131,12 @@ def _isBatchFile(path):
 	"""Resolve the path as the executor does: a bare "npm" can be npm.cmd on the PATH."""
 	cleaned = os.path.expandvars(os.path.expanduser((path or "").strip().strip("'\"")))
 	resolved = cleaned if os.path.exists(cleaned) else (findOnPath(cleaned) or cleaned)
+	if resolved.lower().endswith(".lnk"):
+		# A shortcut to a batch file runs through cmd.exe too; one that cannot be read is not trusted.
+		target = readShortcutTarget(resolved)
+		if target is None:
+			return True
+		resolved = target
 	return resolved.lower().endswith((".bat", ".cmd"))
 
 
