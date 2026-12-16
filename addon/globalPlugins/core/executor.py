@@ -509,7 +509,7 @@ def _sendKeystrokeSequence(keys_text, pressDelay, cancelEvent=None):
 			if _isCancelled(cancelEvent):
 				return False
 			try:
-				keyboard.send(hotkey)
+				keyboard.send(hotkey, through_nvda=True)
 			except Exception as e:
 				log.error("instantAccess: Keystroke send failed for '%s': %s", hotkey, e)
 				queueMessage(

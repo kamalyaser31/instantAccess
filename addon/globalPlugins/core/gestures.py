@@ -4,6 +4,7 @@ from logHandler import log
 
 import inputCore
 import re
+import unicodedata
 import wx
 
 try:
@@ -13,8 +14,8 @@ except Exception:
 
 from .constants import CATEGORY_LABEL
 
-# Physical US QWERTY names for Windows OEM punctuation virtual keys (0xBA-0xDE),
-# so shortcuts on these keys match identically under Arabic and English layouts.
+# US QWERTY names for Windows OEM punctuation virtual keys (0xBA-0xDE). They replace the
+# layout's own names only under non-Latin layouts, so these keys match under Arabic and English.
 _OEM_VK_NAMES = {
 	0xBA: ";", 0xBB: "=", 0xBC: ",", 0xBD: "-", 0xBE: ".", 0xBF: "/",
 	0xC0: "`", 0xDB: "[", 0xDC: "\\", 0xDD: "]", 0xDE: "'",
@@ -171,14 +172,39 @@ def validateGestureName(gestureName):
 	return mainKey in _KNOWN_SPECIAL_KEYS or mainKey in byName
 
 
-def keyNameFromVirtualKey(vkCode, isExtended=False):
-	"""Map a Windows virtual key code to a layout-independent NVDA key name."""
+def _layoutKeyName(vkCode):
+	"""The name NVDA gives a punctuation key under the active keyboard layout."""
+	try:
+		import keyboardHandler
+
+		return keyboardHandler.KeyboardInputGesture((), vkCode, 0, False).mainKeyName
+	except Exception as e:
+		log.debugWarning("instantAccess: Could not read the layout name of a key: %s", e)
+		return ""
+
+
+def _isUsableLayoutName(name):
+	"""False for letters of non-Latin scripts and for dead keys, which NVDA names by description."""
+	if name == "plus":
+		return True
+	if not isinstance(name, str) or len(name) != 1 or not name.isprintable() or name.isspace():
+		return False
+	isLetter = unicodedata.category(name)[0] in "LM"
+	return not isLetter or unicodedata.name(name, "").startswith("LATIN")
+
+
+def keyNameFromVirtualKey(vkCode, isExtended=False, layoutName=None):
+	"""Map a virtual key to an NVDA key name that is the same under Arabic and English layouts.
+
+	*layoutName* is NVDA's own name for the key, when the caller already has it.
+	"""
 	if not isinstance(vkCode, int) or vkCode <= 0 or vkCode in _MODIFIER_VKS:
 		return ""
 	if 0x30 <= vkCode <= 0x39 or 0x41 <= vkCode <= 0x5A:
 		return chr(vkCode).lower()
 	if vkCode in _OEM_VK_NAMES:
-		return _OEM_VK_NAMES[vkCode]
+		name = _layoutKeyName(vkCode) if layoutName is None else layoutName
+		return name.lower() if _isUsableLayoutName(name) else _OEM_VK_NAMES[vkCode]
 	byCode = getattr(vkCodes, "byCode", None)
 	if byCode:
 		name = byCode.get((vkCode, bool(isExtended)))
@@ -190,11 +216,13 @@ def keyNameFromVirtualKey(vkCode, isExtended=False):
 
 
 def physicalGestureIdentifier(gesture):
-	"""Return a normalized layout-independent kb: identifier from a gesture's physical VK, if available."""
+	"""Return the kb: identifier that capture stores for this key, if its virtual key is available."""
 	vkCode = getattr(gesture, "vkCode", None)
 	if not isinstance(vkCode, int):
 		return ""
-	mainKey = keyNameFromVirtualKey(vkCode, getattr(gesture, "isExtended", False))
+	mainKey = keyNameFromVirtualKey(
+		vkCode, getattr(gesture, "isExtended", False), layoutName=getattr(gesture, "mainKeyName", "")
+	)
 	if not mainKey:
 		return ""
 	modifierNames = list(getattr(gesture, "modifierNames", None) or ())

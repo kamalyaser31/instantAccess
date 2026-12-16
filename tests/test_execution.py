@@ -637,7 +637,7 @@ class ExecutionTests(unittest.TestCase):
 		with (
 			patch.object(ex.api, "getClipData", return_value="old", create=True),
 			patch.object(ex.api, "copyToClip", side_effect=lambda text, notify: events.append(text) or True),
-			patch.object(ex.keyboard, "send", side_effect=lambda keys: cancelEvent.set()),
+			patch.object(ex.keyboard, "send", side_effect=lambda keys, **kwargs: cancelEvent.set()),
 			patch.object(ex, "_wait", side_effect=lambda delay, event=None: events.append(("wait", event))),
 		):
 			ex.executeInstantAction({"type": "TextSnippets", "path": "s", "textAction": "paste"}, cancelEvent)
@@ -713,8 +713,14 @@ class ExecutionTests(unittest.TestCase):
 			ph.applyDateBoundarySpacing("Date: {date}", "Date: 2026-12-14", {"charBefore": "x", "charAfter": "y"}),
 			"Date: 2026-12-14 ",
 		)
+		for before, after in (("(", ")"), ('"', '"'), ("«", "»"), ("", "."), ("", "،")):
+			with self.subTest(before=before, after=after):
+				self.assertEqual(
+					ph.applyDateBoundarySpacing("{date}", "2026-12-14", {"charBefore": before, "charAfter": after}),
+					"2026-12-14",
+				)
 
-	def test_get_focus_input_info_uses_nvda_roles_and_multiline_state(self):
+	def test_focus_is_single_line_only_when_the_control_says_so(self):
 		import sys
 		import auditcore.placeholders as ph
 
@@ -724,20 +730,37 @@ class ExecutionTests(unittest.TestCase):
 		stateEnum = types.SimpleNamespace(MULTILINE=1 << 20, EDITABLE=1 << 26)
 		fakeControlTypes = types.SimpleNamespace(Role=roleEnum, State=stateEnum)
 
+		class EditBase(types.SimpleNamespace):
+			"""Stands in for NVDA's class of Windows edit controls."""
+
+		class OtherObject(types.SimpleNamespace):
+			"""Any other control, such as a UIA one."""
+
+		ia2SingleLine = {"IA2States": 0x2000}
 		cases = (
-			(roleEnum.EDITABLETEXT, set(), True),
-			(roleEnum.EDITABLETEXT, {stateEnum.MULTILINE}, False),
-			(roleEnum.PASSWORDEDIT, set(), True),
-			(roleEnum.COMBOBOX, {stateEnum.EDITABLE}, True),
-			(roleEnum.COMBOBOX, set(), False),
-			(roleEnum.DOCUMENT, set(), False),
-			(roleEnum.TERMINAL, set(), False),
+			(EditBase, {}, roleEnum.EDITABLETEXT, set(), True),
+			(EditBase, {}, roleEnum.EDITABLETEXT, {stateEnum.MULTILINE}, False),
+			(EditBase, {}, roleEnum.PASSWORDEDIT, set(), True),
+			(OtherObject, ia2SingleLine, roleEnum.EDITABLETEXT, set(), True),
+			(OtherObject, ia2SingleLine, roleEnum.COMBOBOX, {stateEnum.EDITABLE}, True),
+			(OtherObject, ia2SingleLine, roleEnum.COMBOBOX, set(), False),
+			(OtherObject, {"IA2States": 0x200}, roleEnum.EDITABLETEXT, {stateEnum.MULTILINE}, False),
+			# NVDA reports no MULTILINE state for any UIA field, so its absence decides nothing.
+			(OtherObject, {}, roleEnum.EDITABLETEXT, set(), False),
+			(OtherObject, {}, roleEnum.DOCUMENT, set(), False),
+			(OtherObject, {}, roleEnum.TERMINAL, set(), False),
 		)
-		with patch.dict(sys.modules, {"controlTypes": fakeControlTypes}):
-			for role, states, expectedSingle in cases:
-				with self.subTest(role=role, states=states):
-					fakeFocus = types.SimpleNamespace(
-						role=role, states=states, appModule=types.SimpleNamespace(appName="Telegram")
+		fakeModules = {
+			"controlTypes": fakeControlTypes,
+			"NVDAObjects": types.ModuleType("NVDAObjects"),
+			"NVDAObjects.window": types.ModuleType("NVDAObjects.window"),
+			"NVDAObjects.window.edit": types.SimpleNamespace(EditBase=EditBase),
+		}
+		with patch.dict(sys.modules, fakeModules):
+			for objectClass, extra, role, states, expectedSingle in cases:
+				with self.subTest(objectClass=objectClass.__name__, extra=extra, role=role, states=states):
+					fakeFocus = objectClass(
+						role=role, states=states, appModule=types.SimpleNamespace(appName="Telegram"), **extra
 					)
 					with patch.object(ex.api, "getFocusObject", return_value=fakeFocus, create=True):
 						info = ph.getFocusInputInfo()
@@ -788,6 +811,14 @@ class ExecutionTests(unittest.TestCase):
 		)
 		with patch.object(ex.api, "getFocusObject", return_value=editObj, create=True):
 			self.assertEqual(ph.getCaretNeighbors(), {"charBefore": "o", "charAfter": "b"})
+
+	def test_copy_and_paste_keep_windows_line_breaks(self):
+		import auditcore.placeholders as ph
+
+		for textAction in ("copy", "paste"):
+			with self.subTest(textAction=textAction):
+				self.assertEqual(ph.formatSnippetForTarget("a\r\nb", {}, textAction), ("a\r\nb", "\n"))
+		self.assertEqual(ph.formatSnippetForTarget("a\r\nb", {}, "type"), ("a\nb", "\n"))
 
 	def test_single_line_replaces_newlines_and_chat_app_uses_shift_enter(self):
 		import auditcore.placeholders as ph

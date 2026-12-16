@@ -271,6 +271,34 @@ class KeyboardTests(unittest.TestCase):
 				self.keyboard.send("a")
 		self.assertFalse(state["ignoreInjected"])
 
+	def test_only_keystroke_actions_are_handled_by_nvda(self):
+		from contextlib import contextmanager
+
+		ignoring = []
+		seen = []
+
+		@contextmanager
+		def fakeIgnoreInjection():
+			ignoring.append(True)
+			yield
+			ignoring.pop()
+
+		def recordSend(count, inputs, size):
+			seen.append(bool(ignoring))
+			return count
+
+		fakeHandler = types.SimpleNamespace(ignoreInjection=fakeIgnoreInjection)
+		with (
+			patch.object(self.keyboard, "_keyboardHandler", fakeHandler),
+			patch.object(self.backend, "SendInput", side_effect=recordSend),
+		):
+			self.assertTrue(ex._sendKeystrokeSequence("home\nshift+end", 0))
+			self.assertEqual(seen, [False, False])
+			seen.clear()
+			self.keyboard.send("ctrl+v")
+			self.keyboard.write("a\nb")
+		self.assertEqual(seen, [True] * 4)
+
 	def test_dynamic_mapping_keeps_vk_and_e0_prefix_without_reverse_lookup(self):
 		with patch.dict(self.backend.from_name, {"browser back": [(0, (0xE06A, 0xA6, 0, ()))]}):
 			self.assertKey("browser back", 0xA6, 0x6A, 1)
