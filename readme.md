@@ -1,7 +1,7 @@
 # Instant Access for NVDA
 
 *   **Author:** Kamal Yaser
-*   **Version:** 2026.7
+*   **Version:** 2026.8
 *   **Compatibility:** NVDA 2024.1 and later
 
 Every day you open the same programs, visit the same websites and type the same replies. Each of these takes many key presses, and every shortcut you add is one more to remember.

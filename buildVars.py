@@ -14,9 +14,18 @@ addon_info = AddonInfo(
 		"""A powerful productivity tool to launch websites, files, folders, and programs quickly using a dedicated layer.
 	Features include background execution, verbosity levels, command line arguments, and settings import/export."""
 	),
-	addon_version="2026.7",
+	addon_version="2026.8",
 	addon_changelog=_(
 		"""
+- Version 2026.8:
+  - Keep the mode open after an item: A new option for each item lets you press another key right away, for example to insert several snippets in a row.
+  - Choose a program from a list of running and installed programs, including Microsoft Store apps.
+  - You hear at once if a shortcut is already used by another item.
+  - Program actions also open Start Menu shortcuts and Windows addresses such as ms-settings:.
+  - New text snippets paste by default. Your existing snippets don't change.
+  - A key with no item no longer closes the mode, so you can press another one. Escape closes it.
+  - If something can't be opened, you hear the reason.
+  - Fixed: Inserted text no longer triggers shortcuts, Ctrl no longer stays pressed after pasting, shortcuts work the same on Arabic and English keyboards, and right Ctrl, right Alt and number pad keys are sent correctly.
 - Version 2026.7:
   - Find and run items: The list that F1 or H opens, with browsing turned on, now has a filter. Press Enter to run the selected item.
   - Stop a running item: Press NVDA+E while an item or a test is running.

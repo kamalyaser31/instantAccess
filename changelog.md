@@ -4,13 +4,14 @@ All notable changes to the **instantAccess** add-on will be documented in this f
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [2026.8] - 2026-12-16
 
 ### Added
 - **Keep the mode open after an item**: Each item has a new option, **Keep instant Access mode open after this item runs**, so you can press another key right away. Press `Escape` or `NVDA+E`, switch to another program, or run an item without this option to leave the mode. Text snippets you insert one after another get a space between them, unless one is already there or the next one starts with punctuation.
 - **Choose a program from a list**: The new **Select program…** and **Choose app…** buttons list running and installed programs, including Microsoft Store apps, so you don't need to type a path or a name. A Store app you pick keeps working after it is updated.
 - **Shortcut warnings right away**: When you set a shortcut, the add-on tells you at once if another item already uses it, or if it replaces a browse key.
 - **More things a Program action can open**: It now accepts Start Menu shortcuts (`.lnk`), Windows addresses such as `ms-settings:` or `tel:`, and `shell:` targets. The addresses and `shell:` targets can't run as administrator.
+- **Simplified Chinese**: The translation and the guide were updated for the features of 2026.7. Thanks to Cary Rowen (wencong).
 - **Arabic changelog**: The changes are now available in Arabic too, and each guide links to the changelog in its language.
 
 ### Changed
