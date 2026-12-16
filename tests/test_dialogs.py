@@ -180,3 +180,94 @@ class DialogTests(unittest.TestCase):
 		dialog._insertPlaceholder(targetCtrl, "{date}")
 		targetCtrl.WriteText.assert_called_once_with("{date}")
 		targetCtrl.SetFocus.assert_called_once()
+
+	def test_keystroke_recorder_blocks_windows_key_and_unregisters_hook(self):
+		import threading
+
+		registered = []
+		decider = types.SimpleNamespace(
+			register=registered.append,
+			unregister=lambda fn: registered.remove(fn) if fn in registered else None,
+		)
+
+		def makeRecorder():
+			d = dialogs.KeystrokeRecordDialog.__new__(dialogs.KeystrokeRecordDialog)
+			d.lines = []
+			d._pendingModifier = ""
+			d._hookLock = threading.Lock()
+			d._rawHookRegistered = False
+			d._closed = False
+			d._isActive = True
+			d._winPressed = False
+			d._winComboUsed = False
+			d._heldModVks = set()
+			d._heldWinKeys = set()
+			return d
+
+		queued = []
+		with (
+			patch.object(dialogs.inputCore, "decide_handleRawKey", decider, create=True),
+			patch.object(wx, "CallAfter", side_effect=lambda fn, *a: queued.append((fn, a))),
+			patch.object(dialogs, "isValidKeystroke", return_value=True),
+		):
+			dialog = makeRecorder()
+			dialog._registerRawKeyHook()
+			self.assertEqual(len(registered), 1)
+
+			# Ctrl+Win+E (with auto-repeat on E) must clear pending Ctrl (no ghost 'control') and record once.
+			dialog._pendingModifier = "control"
+			self.assertTrue(dialog._onRawKeyDecision(vkCode=0xA2, pressed=True))
+			self.assertFalse(dialog._onRawKeyDecision(vkCode=0x5B, extended=True, pressed=True))
+			self.assertFalse(dialog._onRawKeyDecision(vkCode=0x45, extended=False, pressed=True))
+			self.assertFalse(dialog._onRawKeyDecision(vkCode=0x45, extended=False, pressed=True))
+			self.assertFalse(dialog._onRawKeyDecision(vkCode=0x45, extended=False, pressed=False))
+			self.assertFalse(dialog._onRawKeyDecision(vkCode=0x5B, extended=True, pressed=False))
+			self.assertTrue(dialog._onRawKeyDecision(vkCode=0xA2, pressed=False))
+			for fn, args in queued:
+				fn(*args)
+			queued.clear()
+			self.assertEqual(dialog.lines, ["control+windows+e"])
+			self.assertEqual(dialog._pendingModifier, "")
+
+			# Standalone Ctrl tapped earlier, then Win+D -> exact order ['control', 'windows+d'].
+			dialog.lines.clear()
+			dialog._pendingModifier = "control"
+			self.assertFalse(dialog._onRawKeyDecision(vkCode=0x5B, extended=True, pressed=True))
+			self.assertFalse(dialog._onRawKeyDecision(vkCode=0x44, extended=False, pressed=True))
+			self.assertFalse(dialog._onRawKeyDecision(vkCode=0x44, extended=False, pressed=False))
+			self.assertFalse(dialog._onRawKeyDecision(vkCode=0x5B, extended=True, pressed=False))
+			for fn, args in queued:
+				fn(*args)
+			queued.clear()
+			self.assertEqual(dialog.lines, ["control", "windows+d"])
+
+			# Stuck _winPressed must never swallow Escape.
+			self.assertFalse(dialog._onRawKeyDecision(vkCode=0x5B, extended=True, pressed=True))
+			self.assertTrue(dialog._onRawKeyDecision(vkCode=0x1B, pressed=True))
+			self.assertFalse(dialog._winPressed)
+
+			# Losing activation stops blocking Win globally.
+			dialog._onDialogActivate(Mock(GetActive=Mock(return_value=False)))
+			self.assertTrue(dialog._onRawKeyDecision(vkCode=0x5B, extended=True, pressed=True))
+
+			dialog.EndModal(wx.ID_OK)
+			self.assertEqual(registered, [])
+
+			# ShortcutCaptureDialog also captures Win+E via raw hook and closes cleanly.
+			shortcutDialog = dialogs.ShortcutCaptureDialog.__new__(dialogs.ShortcutCaptureDialog)
+			shortcutDialog.gestureName = ""
+			shortcutDialog._hookLock = threading.Lock()
+			shortcutDialog._rawHookRegistered = False
+			shortcutDialog._closed = False
+			shortcutDialog._isActive = True
+			shortcutDialog._winPressed = False
+			shortcutDialog._winComboUsed = False
+			shortcutDialog._heldModVks = set()
+			shortcutDialog._heldWinKeys = set()
+			shortcutDialog._registerRawKeyHook()
+			self.assertFalse(shortcutDialog._onRawKeyDecision(vkCode=0x5B, extended=True, pressed=True))
+			self.assertFalse(shortcutDialog._onRawKeyDecision(vkCode=0x45, extended=False, pressed=True))
+			for fn, args in queued:
+				fn(*args)
+			self.assertEqual(shortcutDialog.gestureName, "windows+e")
+			self.assertEqual(registered, [])

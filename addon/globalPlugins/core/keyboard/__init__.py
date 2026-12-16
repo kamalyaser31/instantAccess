@@ -9,11 +9,71 @@ changes: `write` accepts `cancel_event`, and `send` releases the keys it pressed
 """
 
 import collections as _collections
+from contextlib import contextmanager as _contextmanager, nullcontext as _nullcontext
 import re as _re
 import time as _time
 
+try:
+	import keyboardHandler as _keyboardHandler
+except Exception:
+	_keyboardHandler = None
+
 from . import _winkeyboard as _os_keyboard
 from ._canonical_names import normalize_name, sided_modifiers
+
+# Matches NVDA's KeyboardInputGesture._INJECTION_WAIT_TIMEOUT (10ms) so winInputHook
+# consumes injected events before ignoreInjected resets to False.
+_INJECTION_SETTLE_SECONDS = 0.01
+
+
+def _should_wait_for_hook():
+	try:
+		import config
+
+		return bool(config.conf["keyboard"]["handleInjectedKeys"])
+	except Exception:
+		return False
+
+
+@_contextmanager
+def _ignore_nvda_injection():
+	"""Wrap NVDA's ignoreInjection() safely so exceptions never leave ignoreInjected stuck True."""
+	fn = getattr(_keyboardHandler, "ignoreInjection", None)
+	if not callable(fn):
+		yield
+		return
+	captured = None
+	with fn():
+		try:
+			yield
+		except BaseException as exc:
+			captured = exc
+		else:
+			if _should_wait_for_hook():
+				_time.sleep(_INJECTION_SETTLE_SECONDS)
+	if captured is not None:
+		raise captured
+
+
+def wait_modifiers_released(timeout=0.35, cancel_event=None):
+	fn = getattr(_os_keyboard, "wait_modifiers_released", None)
+	if callable(fn):
+		return fn(timeout=timeout, cancel_event=cancel_event)
+	return True
+
+
+def release_stuck_modifiers():
+	fn = getattr(_os_keyboard, "release_stuck_modifiers", None)
+	if callable(fn):
+		with _ignore_nvda_injection():
+			fn()
+
+
+def suppress_modifier_menu():
+	fn = getattr(_os_keyboard, "suppress_modifier_menu", None)
+	if callable(fn):
+		with _ignore_nvda_injection():
+			fn()
 
 
 def _is_number(x):
@@ -95,7 +155,7 @@ def parse_hotkey(hotkey):
 	return tuple(steps)
 
 
-def send(hotkey, do_press=True, do_release=True):
+def send(hotkey, do_press=True, do_release=True, through_nvda=False):
 	"""
 	Sends OS events that perform the given *hotkey* hotkey.
 
@@ -103,33 +163,41 @@ def send(hotkey, do_press=True, do_release=True):
 	(e.g. 'space') or multi-key, multi-step hotkey (e.g. 'alt+F4, enter').
 	- `do_press` if true then press events are sent. Defaults to True.
 	- `do_release` if true then release events are sent. Defaults to True.
+	- `through_nvda` if true then NVDA handles the keys as if the user pressed them, so
+	browse mode keys work and caret movement is spoken. Defaults to False.
 
 	Keys are released in the opposite order they were pressed. If sending fails,
 	every key pressed so far is released before the error is raised.
 	"""
 	parsed = parse_hotkey(hotkey)
-	pressed = []
-	try:
-		for step in parsed:
-			if do_press:
-				for keys in step:
-					_os_keyboard.press(keys[0])
-					pressed.append(keys[0])
-			if do_release:
-				for keys in reversed(step):
-					_os_keyboard.release(keys[0])
-					if keys[0] in pressed:
-						pressed.remove(keys[0])
-	except Exception:
-		for key in reversed(pressed):
-			try:
-				_os_keyboard.release(key)
-			except Exception:
-				pass
-		raise
+	send_step = getattr(_os_keyboard, "send_step", None)
+	with _nullcontext() if through_nvda else _ignore_nvda_injection():
+		if callable(send_step):
+			for step in parsed:
+				send_step([keys[0] for keys in step], do_press=do_press, do_release=do_release)
+			return
+		pressed = []
+		try:
+			for step in parsed:
+				if do_press:
+					for keys in step:
+						_os_keyboard.press(keys[0])
+						pressed.append(keys[0])
+				if do_release:
+					for keys in reversed(step):
+						_os_keyboard.release(keys[0])
+						if keys[0] in pressed:
+							pressed.remove(keys[0])
+		except Exception:
+			for key in reversed(pressed):
+				try:
+					_os_keyboard.release(key)
+				except Exception:
+					pass
+			raise
 
 
-def write(text, delay=0, cancel_event=None):
+def write(text, delay=0, cancel_event=None, newline_hotkey="\n"):
 	"""
 	Types *text* as explicit Unicode input, one character at a time; line breaks and
 	backspace are sent as keys. `delay` is the number of seconds between characters.
@@ -139,10 +207,13 @@ def write(text, delay=0, cancel_event=None):
 	for letter in text:
 		if cancel_event is not None and cancel_event.is_set():
 			return False
-		if letter in "\n\b":
+		if letter == "\n":
+			send(newline_hotkey)
+		elif letter == "\b":
 			send(letter)
 		else:
-			_os_keyboard.type_unicode(letter)
+			with _ignore_nvda_injection():
+				_os_keyboard.type_unicode(letter)
 		if delay:
 			if cancel_event is not None:
 				if cancel_event.wait(delay):

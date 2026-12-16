@@ -3,11 +3,43 @@
 from logHandler import log
 
 import inputCore
-import keyboardHandler
 import re
+import unicodedata
 import wx
 
+try:
+	import vkCodes
+except Exception:
+	vkCodes = None
+
 from .constants import CATEGORY_LABEL
+
+# US QWERTY names for Windows OEM punctuation virtual keys (0xBA-0xDE). They replace the
+# layout's own names only under non-Latin layouts, so these keys match under Arabic and English.
+_OEM_VK_NAMES = {
+	0xBA: ";", 0xBB: "=", 0xBC: ",", 0xBD: "-", 0xBE: ".", 0xBF: "/",
+	0xC0: "`", 0xDB: "[", 0xDC: "\\", 0xDD: "]", 0xDE: "'",
+}
+_MODIFIER_VKS = frozenset({0x10, 0x11, 0x12, 0x5B, 0x5C, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5})
+_VALID_MODIFIER_NAMES = frozenset(
+	{
+		"control", "ctrl", "alt", "shift", "windows", "nvda",
+		"leftcontrol", "rightcontrol", "leftalt", "rightalt",
+		"leftshift", "rightshift", "leftwindows", "rightwindows",
+	}
+)
+_KNOWN_SPECIAL_KEYS = frozenset(
+	{
+		"enter", "escape", "space", "tab", "backspace", "delete", "insert",
+		"home", "end", "pageup", "pagedown", "leftarrow", "rightarrow", "uparrow", "downarrow",
+		"numpadplus", "numpadminus", "numpadmultiply", "numpaddivide", "numpaddecimal",
+		"numpadenter", "numpadinsert", "numpaddelete", "plus", "applications", "printscreen",
+		"pause", "capslock", "numlock", "scrolllock",
+	}
+	| {f"f{n}" for n in range(1, 25)}
+	| {f"numpad{d}" for d in range(10)}
+	| {f"numlocknumpad{d}" for d in range(10)}
+)
 
 
 # Captured key names that the keyboard library spells differently.
@@ -116,13 +148,85 @@ def getAddonGestures(scriptDescription, fallback):
 
 
 def validateGestureName(gestureName):
-	if not gestureName:
+	"""Validate a gesture name independently of the active Windows keyboard layout."""
+	raw = (gestureName or "").strip()
+	if not raw:
 		return False
+	if raw == "+":
+		parts = ["plus"]
+	elif raw.endswith("++"):
+		parts = raw[:-2].split("+") + ["plus"]
+	else:
+		parts = raw.split("+")
+	parts = [part.lower() for part in parts]
+	if not parts or any(not part or any(ch.isspace() for ch in part) for part in parts):
+		return False
+	modifiers, mainKey = parts[:-1], parts[-1]
+	if any(mod not in _VALID_MODIFIER_NAMES for mod in modifiers) or len(set(modifiers)) != len(modifiers):
+		return False
+	if mainKey in _VALID_MODIFIER_NAMES:
+		return False
+	if len(mainKey) == 1:
+		return mainKey.isprintable() and not mainKey.isspace()
+	byName = getattr(vkCodes, "byName", None) or {}
+	return mainKey in _KNOWN_SPECIAL_KEYS or mainKey in byName
+
+
+def _layoutKeyName(vkCode):
+	"""The name NVDA gives a punctuation key under the active keyboard layout."""
 	try:
-		keyboardHandler.KeyboardInputGesture.fromName(gestureName)
+		import keyboardHandler
+
+		return keyboardHandler.KeyboardInputGesture((), vkCode, 0, False).mainKeyName
+	except Exception as e:
+		log.debugWarning("instantAccess: Could not read the layout name of a key: %s", e)
+		return ""
+
+
+def _isUsableLayoutName(name):
+	"""False for letters of non-Latin scripts and for dead keys, which NVDA names by description."""
+	if name == "plus":
 		return True
-	except Exception:
+	if not isinstance(name, str) or len(name) != 1 or not name.isprintable() or name.isspace():
 		return False
+	isLetter = unicodedata.category(name)[0] in "LM"
+	return not isLetter or unicodedata.name(name, "").startswith("LATIN")
+
+
+def keyNameFromVirtualKey(vkCode, isExtended=False, layoutName=None):
+	"""Map a virtual key to an NVDA key name that is the same under Arabic and English layouts.
+
+	*layoutName* is NVDA's own name for the key, when the caller already has it.
+	"""
+	if not isinstance(vkCode, int) or vkCode <= 0 or vkCode in _MODIFIER_VKS:
+		return ""
+	if 0x30 <= vkCode <= 0x39 or 0x41 <= vkCode <= 0x5A:
+		return chr(vkCode).lower()
+	if vkCode in _OEM_VK_NAMES:
+		name = _layoutKeyName(vkCode) if layoutName is None else layoutName
+		return name.lower() if _isUsableLayoutName(name) else _OEM_VK_NAMES[vkCode]
+	byCode = getattr(vkCodes, "byCode", None)
+	if byCode:
+		name = byCode.get((vkCode, bool(isExtended)))
+		if not name:
+			name = byCode.get((vkCode, None))
+		if name:
+			return name
+	return ""
+
+
+def physicalGestureIdentifier(gesture):
+	"""Return the kb: identifier that capture stores for this key, if its virtual key is available."""
+	vkCode = getattr(gesture, "vkCode", None)
+	if not isinstance(vkCode, int):
+		return ""
+	mainKey = keyNameFromVirtualKey(
+		vkCode, getattr(gesture, "isExtended", False), layoutName=getattr(gesture, "mainKeyName", "")
+	)
+	if not mainKey:
+		return ""
+	modifierNames = list(getattr(gesture, "modifierNames", None) or ())
+	return gestureKey("kb:" + "+".join(modifierNames + [mainKey]))
 
 
 def getKeyNameFromEvent(event):
@@ -173,12 +277,19 @@ def getKeyNameFromEvent(event):
 	}
 	if keyCode in keyMap:
 		return keyMap[keyCode]
+	# Prefer the physical Windows virtual key over GetUnicodeKey so Arabic and English layouts
+	# map the same physical key to the same NVDA shortcut name.
+	rawKeyCode = event.GetRawKeyCode() if hasattr(event, "GetRawKeyCode") else 0
+	if isinstance(rawKeyCode, int) and (
+		0x30 <= rawKeyCode <= 0x39 or 0x41 <= rawKeyCode <= 0x5A or rawKeyCode in _OEM_VK_NAMES
+	):
+		return keyNameFromVirtualKey(rawKeyCode)
+	if 32 <= keyCode <= 126:
+		return chr(keyCode).lower()
 	unicodeKey = event.GetUnicodeKey()
 	if unicodeKey != wx.WXK_NONE and unicodeKey >= 32:
 		char = chr(unicodeKey)
 		return char.lower()
-	if 32 <= keyCode <= 126:
-		return chr(keyCode).lower()
 	return ""
 
 

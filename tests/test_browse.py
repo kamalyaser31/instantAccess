@@ -229,10 +229,123 @@ class BrowseLayerTests(unittest.TestCase):
 		self.assertEqual(instance.executionQueue.submit.call_args.args[0]["name"], "Two")
 		self.assertFalse(instance.instantMode)
 
-	def test_enter_before_browsing_closes_layer_without_running(self):
+	def test_enter_before_browsing_announces_and_keeps_layer_open(self):
 		instance = self.makePlugin([storedItem("One", "kb:1")])
 		self.press(instance, "browseActivate")
 		instance.executionQueue.submit.assert_not_called()
+		self.assertTrue(instance.instantMode)
+		self.assertEqual(self.messages[-1], "No item selected.")
+
+	def test_unassigned_and_other_app_keys_announce_and_keep_layer_open(self):
+		instance = self.makePlugin([storedItem("Word only", "kb:w", "winword")])
+		# Unassigned key
+		self.press(instance, "invalidKey", "kb:q")
+		self.assertTrue(instance.instantMode)
+		self.assertEqual(self.messages[-1], "This gesture has no command assigned.")
+		# Key bound only to another app (not a browse key)
+		self.press(instance, "runInstantItem", "kb:w")
+		self.assertTrue(instance.instantMode)
+		self.assertEqual(self.messages[-1], "No item is available for this shortcut in this application.")
+		instance.executionQueue.submit.assert_not_called()
+
+	def test_unassigned_system_and_nvda_shortcuts_close_the_layer(self):
+		cases = (("alt", False), ("windows", False), ("NVDA", False), ("shift", True), ("control", True))
+		for modifier, staysOpen in cases:
+			with self.subTest(modifier=modifier):
+				instance = self.makePlugin([storedItem("One", "kb:1")])
+				gesture = types.SimpleNamespace(
+					identifiers=[f"kb:{modifier}+q"],
+					normalizedIdentifiers=[f"kb:{modifier.lower()}+q"],
+					modifierNames=[modifier],
+				)
+				with patch.object(globalPluginHandler.GlobalPlugin, "getScript", lambda self, g: None):
+					instance.getScript(gesture)(gesture)
+				self.assertEqual(instance.instantMode, staysOpen)
+
+	def test_layer_closes_before_item_is_queued(self):
+		instance = self.makePlugin([storedItem("One", "kb:1")])
+		layerStatesDuringSubmit = []
+		instance.executionQueue.submit.side_effect = lambda *a, **kw: layerStatesDuringSubmit.append(
+			instance.instantMode
+		)
+		self.press(instance, "runInstantItem", "kb:1")
+		self.assertEqual(layerStatesDuringSubmit, [False])
+
+		instance.activateInstantMode(speak=False)
+		self.press(instance, "browseNext")
+		self.press(instance, "browseActivate")
+		self.assertEqual(layerStatesDuringSubmit, [False, False])
+
+	def test_physical_key_capture_and_layer_match_under_arabic_layout(self):
+		import auditcore.gestures as gestures
+
+		fakeWx = Mock(WXK_F1=300, WXK_F24=323, WXK_NUMPAD0=400, WXK_NUMPAD9=409, WXK_NONE=0)
+		with patch.object(gestures, "wx", fakeWx):
+			for rawVk, arabicChar, expected in ((0x41, "ش", "a"), (0xBA, "ك", ";"), (0xDB, "ج", "[")):
+				event = Mock()
+				event.GetKeyCode.return_value = 0
+				event.GetRawKeyCode.return_value = rawVk
+				event.GetUnicodeKey.return_value = ord(arabicChar)
+				for mod in ("ControlDown", "AltDown", "ShiftDown", "MetaDown"):
+					getattr(event, mod).return_value = False
+				self.assertEqual(gestures.buildGestureNameFromEvent(event), expected)
+
+		instance = self.makePlugin([storedItem("Semicolon", "kb:;")])
+		arabicGesture = types.SimpleNamespace(
+			identifiers=["kb:ك"],
+			normalizedIdentifiers=["kb:ك"],
+			vkCode=0xBA,
+			isExtended=False,
+			modifierNames=[],
+		)
+		with patch.object(globalPluginHandler.GlobalPlugin, "getScript", lambda self, g: None):
+			script = instance.getScript(arabicGesture)
+			script(arabicGesture)
+		instance.executionQueue.submit.assert_called_once()
+		self.assertEqual(instance.executionQueue.submit.call_args.args[0]["name"], "Semicolon")
+
+	def test_latin_layouts_keep_their_own_punctuation_names(self):
+		import auditcore.gestures as gestures
+
+		# (virtual key, NVDA's name for it under the layout, name to store)
+		cases = (
+			(0xC0, "ö", "ö"), (0xBB, "plus", "plus"), (0xBF, "#", "#"),
+			(0xDC, "ZIRKUMFLEX", "\\"), (0xC0, "ذ", "`"), (0xBE, "ز", "."), (0xBA, "", ";"),
+		)
+		for vkCode, layoutName, expected in cases:
+			with self.subTest(layoutName=layoutName):
+				with patch.object(gestures, "_layoutKeyName", return_value=layoutName):
+					self.assertEqual(gestures.keyNameFromVirtualKey(vkCode), expected)
+				pressed = types.SimpleNamespace(vkCode=vkCode, mainKeyName=layoutName, modifierNames=[])
+				self.assertEqual(
+					gestures.physicalGestureIdentifier(pressed), gestures.gestureKey("kb:" + expected)
+				)
+
+	def test_validate_gesture_name_is_layout_independent(self):
+		import auditcore.gestures as gestures
+
+		for valid in ("a", "control+shift+s", ";", "control+[", "control++", "+", "f12", "numLockNumpad1"):
+			with self.subTest(valid=valid):
+				self.assertTrue(gestures.validateGestureName(valid))
+		for invalid in ("", "control", "control+", "control+control+a", "badmod+a", "a b"):
+			with self.subTest(invalid=invalid):
+				self.assertFalse(gestures.validateGestureName(invalid))
+
+	def test_physical_key_matches_remapped_toggle_gesture_inside_layer(self):
+		instance = self.makePlugin([storedItem("One", "kb:1")])
+		instance._getGesturesForScript = (
+			lambda desc, fallback: ["kb:;"] if "Toggle" in desc else fallback
+		)
+		instance.activateInstantMode(speak=False)
+		arabicToggle = types.SimpleNamespace(
+			identifiers=["kb:ك"],
+			normalizedIdentifiers=["kb:ك"],
+			vkCode=0xBA,
+			isExtended=False,
+			modifierNames=[],
+		)
+		with patch.object(globalPluginHandler.GlobalPlugin, "getScript", lambda self, g: None):
+			instance.getScript(arabicToggle)(arabicToggle)
 		self.assertFalse(instance.instantMode)
 
 	def test_other_app_item_on_browse_key_falls_back_to_browsing(self):

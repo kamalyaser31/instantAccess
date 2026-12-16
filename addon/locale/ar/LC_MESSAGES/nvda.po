@@ -3,7 +3,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: instantAccess 2026.6\n"
 "Report-Msgid-Bugs-To: 'nvda-translations@groups.io'\n"
-"POT-Creation-Date: 2026-11-08 00:14+0200\n"
+"POT-Creation-Date: 2026-12-14 19:50+0200\n"
 "PO-Revision-Date: 2026-09-24 22:15+0300\n"
 "Last-Translator: Kamal Yaser <kamalyaser31@gmail.com>\n"
 "Language-Team: Arabic <LL@li.org>\n"
@@ -41,8 +41,8 @@ msgstr "تصفية"
 #. Translators: OK button of the action dialog.
 #. Translators: OK button of the item dialog.
 #: addon\globalPlugins\core\command_picker_dialog.py:51
-#: addon\globalPlugins\core\item_dialog.py:318
-#: addon\globalPlugins\core\item_dialog.py:679
+#: addon\globalPlugins\core\item_dialog.py:475
+#: addon\globalPlugins\core\item_dialog.py:839
 msgid "&OK"
 msgstr "&موافق"
 
@@ -52,8 +52,8 @@ msgstr "&موافق"
 #. Translators: Cancel button of the item dialog.
 #: addon\globalPlugins\core\command_picker_dialog.py:53
 #: addon\globalPlugins\core\help_dialog.py:41
-#: addon\globalPlugins\core\item_dialog.py:320
-#: addon\globalPlugins\core\item_dialog.py:681
+#: addon\globalPlugins\core\item_dialog.py:477
+#: addon\globalPlugins\core\item_dialog.py:841
 #: addon\globalPlugins\core\settings_panel.py:446
 msgid "&Cancel"
 msgstr "إل&غاء"
@@ -63,7 +63,7 @@ msgstr "إل&غاء"
 msgid "Please select an NVDA command."
 msgstr "من فضلك حدد اختصار nvda."
 
-#: addon\globalPlugins\core\config_io.py:232
+#: addon\globalPlugins\core\config_io.py:236
 msgid ""
 "The instant Access configuration file appears to be corrupted. Would you "
 "like to restore the previous backup?"
@@ -94,15 +94,15 @@ msgstr "ملف"
 #. Translators: Action type that runs an NVDA command.
 #. Translators: Label of the read-only field showing the chosen NVDA command.
 #: addon\globalPlugins\core\constants.py:20
-#: addon\globalPlugins\core\item_dialog.py:268
+#: addon\globalPlugins\core\item_dialog.py:425
 msgid "NVDA command"
 msgstr "اختصار nvda"
 
 #. Translators: Action type that types, copies or pastes text.
 #. Translators: Label of the text snippet field.
 #: addon\globalPlugins\core\constants.py:22
-#: addon\globalPlugins\core\item_dialog.py:278
-#: addon\globalPlugins\core\item_dialog.py:395
+#: addon\globalPlugins\core\item_dialog.py:435
+#: addon\globalPlugins\core\item_dialog.py:552
 msgid "Text snippet"
 msgstr "نص"
 
@@ -112,217 +112,272 @@ msgid "Keystrokes"
 msgstr "ضغطات مفاتيح"
 
 #. Translators: Action labels for text snippet entries.
-#: addon\globalPlugins\core\constants.py:43
-msgid "Type the text"
-msgstr "اكتب النص"
-
-#: addon\globalPlugins\core\constants.py:43
-msgid "Copy"
-msgstr "نسخ"
-
-#: addon\globalPlugins\core\constants.py:43
+#: addon\globalPlugins\core\constants.py:46
 msgid "Paste"
 msgstr "لصق"
 
+#: addon\globalPlugins\core\constants.py:46
+msgid "Type the text"
+msgstr "اكتب النص"
+
+#: addon\globalPlugins\core\constants.py:46
+msgid "Copy"
+msgstr "نسخ"
+
 #. Translators: Category name for the instant Access add-on.
 #. Translators: Title of the instant Access settings panel.
-#: addon\globalPlugins\core\constants.py:50
+#: addon\globalPlugins\core\constants.py:53
 #: addon\globalPlugins\core\settings_panel.py:83 buildVars.py:12
 msgid "instant Access"
 msgstr "الوصول الفوري"
 
 #. Translators: Description for the toggle instant mode command in Input Gestures.
-#: addon\globalPlugins\core\constants.py:53
+#: addon\globalPlugins\core\constants.py:56
 msgid "Toggle instant Access mode."
 msgstr "تبديل وضع الوصول الفوري."
 
 #. Translators: Description for reporting the currently focused application name.
-#: addon\globalPlugins\core\constants.py:56
+#: addon\globalPlugins\core\constants.py:59
 msgid "Report current app name."
 msgstr "الإبلاغ عن اسم التطبيق الحالي."
 
 #. Translators: Caption for error message dialogs.
-#: addon\globalPlugins\core\constants.py:65
+#: addon\globalPlugins\core\constants.py:68
 msgid "Error"
 msgstr "خطأ"
 
 #. Translators: Caption for confirmation dialogs.
 #. Translators: Title of the question before deleting an action.
-#: addon\globalPlugins\core\constants.py:68
-#: addon\globalPlugins\core\item_dialog.py:827
+#: addon\globalPlugins\core\constants.py:71
+#: addon\globalPlugins\core\item_dialog.py:987
 msgid "Confirm"
 msgstr "تأكيد"
 
 #. Translators: Label for beginner verbosity level.
-#: addon\globalPlugins\core\constants.py:73
+#: addon\globalPlugins\core\constants.py:76
 msgid "Beginner"
 msgstr "مبتدئ"
 
 #. Translators: Label for advanced verbosity level.
-#: addon\globalPlugins\core\constants.py:76
+#: addon\globalPlugins\core\constants.py:79
 msgid "Advanced"
 msgstr "متقدم"
 
 #. Translators: Choices for how items are announced while browsing the instant Access layer.
-#: addon\globalPlugins\core\constants.py:83
+#: addon\globalPlugins\core\constants.py:86
 msgid "Name, then shortcut"
 msgstr "الاسم ثم الاختصار"
 
-#: addon\globalPlugins\core\constants.py:83
+#: addon\globalPlugins\core\constants.py:86
 msgid "Shortcut, then name"
 msgstr "الاختصار ثم الاسم"
 
-#: addon\globalPlugins\core\constants.py:83
+#: addon\globalPlugins\core\constants.py:86
 msgid "Name only"
 msgstr "الاسم فقط"
 
 #. Translators: Choices for the order of items while browsing the instant Access layer.
-#: addon\globalPlugins\core\constants.py:88
+#: addon\globalPlugins\core\constants.py:91
 msgid "Settings list order"
 msgstr "ترتيب قائمة الإعدادات"
 
-#: addon\globalPlugins\core\constants.py:88
+#: addon\globalPlugins\core\constants.py:91
 msgid "Alphabetical by name"
 msgstr "أبجدياً حسب الاسم"
 
-#: addon\globalPlugins\core\constants.py:88
+#: addon\globalPlugins\core\constants.py:91
 msgid "By shortcut"
 msgstr "حسب الاختصار"
 
 #. Translators: Choices for whether one item speaks its name when it runs.
-#: addon\globalPlugins\core\constants.py:94
+#: addon\globalPlugins\core\constants.py:97
 msgid "Use the general setting"
 msgstr "اتباع الإعداد العام"
 
-#: addon\globalPlugins\core\constants.py:94
+#: addon\globalPlugins\core\constants.py:97
 msgid "Announce"
 msgstr "النطق"
 
-#: addon\globalPlugins\core\constants.py:94
+#: addon\globalPlugins\core\constants.py:97
 msgid "Do not announce"
 msgstr "عدم النطق"
 
 #. Translators: Announced when too many items are queued to run.
-#: addon\globalPlugins\core\executor.py:132
+#: addon\globalPlugins\core\executor.py:171
 msgid "Too many items are waiting. Please try again later."
 msgstr "هناك عناصر كثيرة قيد الانتظار. يرجى المحاولة لاحقاً."
 
 #. Translators: Announced when an item stopped because of an unexpected error.
-#: addon\globalPlugins\core\executor.py:161
+#: addon\globalPlugins\core\executor.py:200
 msgid "Error: Could not run the item"
 msgstr "خطأ: تعذر تشغيل العنصر"
 
 #. Translators: Announced when an NVDA command action takes too long.
-#: addon\globalPlugins\core\executor.py:219
+#: addon\globalPlugins\core\executor.py:258
 msgid "Error: NVDA command did not finish in time"
 msgstr "خطأ: لم ينتهِ أمر NVDA في الوقت المحدد"
 
+#. Translators: Short failure reason spoken when a path or target does not exist.
+#: addon\globalPlugins\core\executor.py:308
+msgid "the path does not exist"
+msgstr "المسار غير موجود"
+
+#. Translators: Short failure reason spoken when Windows denies access.
+#: addon\globalPlugins\core\executor.py:313
+msgid "access denied"
+msgstr "الوصول مرفوض"
+
+#. Translators: Short failure reason spoken when a program requires administrator rights.
+#: addon\globalPlugins\core\executor.py:315
+msgid "administrator permission is required"
+msgstr "يلزم التشغيل بصلاحية المسؤول"
+
+#. Translators: Short failure reason spoken when no app is associated with a file type.
+#: addon\globalPlugins\core\executor.py:317
+msgid "no application is associated with this file"
+msgstr "لا يوجد تطبيق مرتبط بهذا الملف"
+
+#. Translators: Short failure reason spoken when a file is not a valid Windows program.
+#: addon\globalPlugins\core\executor.py:319
+msgid "not a valid Windows application"
+msgstr "ليس تطبيق Windows صالحاً"
+
+#. Translators: Launch error message followed by the specific failure reason.
+#: addon\globalPlugins\core\executor.py:334
+#, python-brace-format
+msgid "{error}: {reason}"
+msgstr "{error}: {reason}"
+
 #. Translators: Announced when a stored typing delay is invalid.
 #. Translators: Error shown when the typing delay is not a number.
-#: addon\globalPlugins\core\executor.py:287
-#: addon\globalPlugins\core\item_dialog.py:534
+#: addon\globalPlugins\core\executor.py:385
+#: addon\globalPlugins\core\item_dialog.py:694
 msgid "Typing delay must be a valid number."
 msgstr "يجب أن يكون رقمًا صالحًا."
 
 #. Translators: Announced when a text snippet action has no text.
-#: addon\globalPlugins\core\executor.py:293
+#: addon\globalPlugins\core\executor.py:391
 msgid "Error: Text snippet is empty"
 msgstr "حقل النص فارغ"
 
 #. Translators: Announced when the snippet text could not be copied to the clipboard.
 #. Translators: Announced when the snippet text could not be copied before pasting.
-#: addon\globalPlugins\core\executor.py:299
-#: addon\globalPlugins\core\executor.py:311
+#: addon\globalPlugins\core\executor.py:397
+#: addon\globalPlugins\core\executor.py:409
 msgid "Error: Could not copy text snippet"
 msgstr "خطأ: تعذر نسخ النص"
 
 #. Translators: Announced when simulated key presses are unavailable.
 #. Translators: Announced when simulated typing is unavailable.
 #. Translators: Announced when simulated keystrokes are unavailable.
-#: addon\globalPlugins\core\executor.py:306
-#: addon\globalPlugins\core\executor.py:333
-#: addon\globalPlugins\core\executor.py:443
+#: addon\globalPlugins\core\executor.py:404
+#: addon\globalPlugins\core\executor.py:435
+#: addon\globalPlugins\core\executor.py:562
 msgid "Error: Keyboard library is not available"
 msgstr "خطأ: مكتبة لوحة المفاتيح غير مثبتة"
 
 #. Translators: Announced when pasting a snippet failed.
-#: addon\globalPlugins\core\executor.py:324
+#: addon\globalPlugins\core\executor.py:426
 msgid "Error: Could not paste text snippet"
 msgstr "خطأ: تعذر لصق النص"
 
 #. Translators: Announced when the text copied before a paste could not be put back.
-#: addon\globalPlugins\core\executor.py:329
+#: addon\globalPlugins\core\executor.py:431
 msgid "Error: Could not restore the clipboard"
 msgstr "خطأ: تعذرت استعادة الحافظة"
 
 #. Translators: Announced when typing a snippet failed.
-#: addon\globalPlugins\core\executor.py:340
+#: addon\globalPlugins\core\executor.py:450
 msgid "Error: Could not type text snippet"
 msgstr "خطأ: تعذر كتابة النص"
 
 #. Translators: Announced when a key press failed. {key} is the key name, for example ctrl+c.
-#: addon\globalPlugins\core\executor.py:389
+#: addon\globalPlugins\core\executor.py:502
 #, python-brace-format
 msgid "Error: Could not send keystroke: {key}"
 msgstr "خطأ: تعذر إرسال ضغطة المفتاح: {key}"
 
 #. Translators: Announced when a website action has no address.
-#: addon\globalPlugins\core\executor.py:417
+#: addon\globalPlugins\core\executor.py:529
 msgid "Error: URL is empty"
 msgstr "خطأ: الرابط فارغ"
 
-#. Translators: Announced when the browser could not open the address.
-#. Translators: Announced when opening the address raised an error.
-#: addon\globalPlugins\core\executor.py:425
-#: addon\globalPlugins\core\executor.py:430
+#. Translators: Announced when no browser could open the address.
+#: addon\globalPlugins\core\executor.py:538
+msgid "Error: Could not open the website: no web browser handled the address"
+msgstr "خطأ: تعذر فتح الموقع: لم يتولَّ أي متصفح فتح العنوان"
+
+#. Translators: Announced when opening an address raised an error.
+#: addon\globalPlugins\core\executor.py:543
 msgid "Error: Could not open the website"
 msgstr "خطأ: تعذر فتح الموقع"
 
 #. Translators: Announced when a keystrokes action has no keys.
-#: addon\globalPlugins\core\executor.py:448
+#: addon\globalPlugins\core\executor.py:567
 msgid "Error: Keystrokes field is empty"
 msgstr "خطأ: حقل ضغطات المفاتيح فارغ"
 
-#. Translators: Announced when the path of an action is empty.
-#. Translators: Announced when the folder or file of an action does not exist.
-#. Translators: Announced when a program does not exist and is not on the PATH.
-#: addon\globalPlugins\core\executor.py:455
-#: addon\globalPlugins\core\executor.py:461
-#: addon\globalPlugins\core\executor.py:483
+#. Translators: Announced when a folder action has no path.
+#: addon\globalPlugins\core\executor.py:575
+msgid "Error: Folder path is empty"
+msgstr "خطأ: مسار المجلد فارغ"
+
+#. Translators: Announced when a program action has no path.
+#: addon\globalPlugins\core\executor.py:577
+msgid "Error: Program path is empty"
+msgstr "خطأ: مسار البرنامج فارغ"
+
+#. Translators: Announced when a file action has no path.
+#: addon\globalPlugins\core\executor.py:580
+msgid "Error: File path is empty"
+msgstr "خطأ: مسار الملف فارغ"
+
+#. Translators: Announced when the folder of an action does not exist.
+#: addon\globalPlugins\core\executor.py:587
+msgid "Error: Folder not found"
+msgstr "خطأ: المجلد غير موجود"
+
+#. Translators: Announced when the file of an action does not exist.
+#: addon\globalPlugins\core\executor.py:590
 msgid "Error: File not found"
 msgstr "خطأ: الملف غير موجود"
 
 #. Translators: Announced when a folder could not be opened.
-#: addon\globalPlugins\core\executor.py:470
-msgid "Error: Could not open the item"
-msgstr "خطأ: تعذر فتح العنصر"
+#: addon\globalPlugins\core\executor.py:599
+msgid "Error: Could not open the folder"
+msgstr "خطأ: تعذر فتح المجلد"
 
 #. Translators: Announced when a file could not be opened.
-#: addon\globalPlugins\core\executor.py:473
+#: addon\globalPlugins\core\executor.py:602
 msgid "Error: Could not open the file"
 msgstr "خطأ: تعذر فتح الملف"
 
+#. Translators: Announced when a program does not exist and is not on the PATH.
+#: addon\globalPlugins\core\executor.py:613
+msgid "Error: Program not found on disk or PATH"
+msgstr "خطأ: البرنامج غير موجود على القرص أو في PATH"
+
 #. Translators: Announced when the user declines the Windows administrator prompt.
 #. Translators: Announced when NVDA+E stops a running item.
-#: addon\globalPlugins\core\executor.py:512
-#: addon\globalPlugins\core\plugin.py:285
+#: addon\globalPlugins\core\executor.py:642
+#: addon\globalPlugins\core\plugin.py:307
 msgid "Cancelled"
 msgstr "ملغى"
 
 #. Translators: Announced when a program failed to start.
-#: addon\globalPlugins\core\executor.py:516
+#: addon\globalPlugins\core\executor.py:646
 msgid "Error: Could not start the program"
 msgstr "خطأ: تعذر تشغيل البرنامج"
 
 #. Translators: Announced when the stored interval between actions is invalid.
 #. Translators: Error shown when the interval between actions is not a number.
-#: addon\globalPlugins\core\executor.py:537
-#: addon\globalPlugins\core\item_dialog.py:922
+#: addon\globalPlugins\core\executor.py:667
+#: addon\globalPlugins\core\item_dialog.py:1083
 msgid "Interval must be a valid number."
 msgstr "يجب أن يكون الفاصل الزمني رقمًا صالحًا."
 
 #. Translators: Announced when an action raised an unexpected error.
-#: addon\globalPlugins\core\executor.py:552
+#: addon\globalPlugins\core\executor.py:690
 msgid "Error: Could not run the action"
 msgstr "خطأ: تعذر تشغيل الإجراء"
 
@@ -346,12 +401,12 @@ msgid "&Run"
 msgstr "ت&شغيل"
 
 #. Translators: Summary of a text snippet action, e.g. "Paste: Hello".
-#: addon\globalPlugins\core\item_dialog.py:80
+#: addon\globalPlugins\core\item_dialog.py:84
 #, python-brace-format
 msgid "{action}: {preview}"
 msgstr "{action}: {preview}"
 
-#: addon\globalPlugins\core\item_dialog.py:137
+#: addon\globalPlugins\core\item_dialog.py:141
 msgid ""
 "Keystrokes or text typing will be simulated after a 3-second delay so you "
 "can switch to the target window.\n"
@@ -364,167 +419,167 @@ msgstr ""
 "هل ترغب في المتابعة؟"
 
 #. Translators: Title of the dialog that captures an item's shortcut.
-#: addon\globalPlugins\core\item_dialog.py:146
+#: addon\globalPlugins\core\item_dialog.py:270
 msgid "Set shortcut"
 msgstr "تعيين اختصار"
 
 #. Translators: Instruction in the shortcut capture dialog.
-#: addon\globalPlugins\core\item_dialog.py:150
+#: addon\globalPlugins\core\item_dialog.py:274
 msgid "Press the desired shortcut key. Escape cancels."
 msgstr "اضغط على مفتاح الاختصار المطلوب. اضغط Escape للإلغاء."
 
 #. Translators: Title of the dialog that records keys for a keystrokes action.
-#: addon\globalPlugins\core\item_dialog.py:172
+#: addon\globalPlugins\core\item_dialog.py:305
 msgid "Record keystrokes"
 msgstr "تسجيل ضغطات المفاتيح"
 
 #. Translators: Instruction in the dialog that records keys for a keystrokes action.
-#: addon\globalPlugins\core\item_dialog.py:178
+#: addon\globalPlugins\core\item_dialog.py:311
 msgid "Press the keys to record. Escape finishes."
 msgstr "اضغط المفاتيح التي تريد تسجيلها، ثم Escape للإنهاء."
 
 #. Translators: Error shown when a captured key cannot be sent by a keystrokes action.
 #. Translators: Error shown when the captured key is not a valid NVDA gesture.
 #. Translators: Error shown when the item's shortcut is not a valid NVDA gesture.
-#: addon\globalPlugins\core\item_dialog.py:219
-#: addon\globalPlugins\core\item_dialog.py:890
-#: addon\globalPlugins\core\item_dialog.py:940
+#: addon\globalPlugins\core\item_dialog.py:376
+#: addon\globalPlugins\core\item_dialog.py:1053
+#: addon\globalPlugins\core\item_dialog.py:1101
 msgid "Invalid shortcut key."
 msgstr "مفتاح الاختصار غير صالح."
 
 #. Translators: Label of the action type choice.
 #. Translators: Column header for the action type.
 #. Translators: Column label for item type in the list.
-#: addon\globalPlugins\core\item_dialog.py:234
-#: addon\globalPlugins\core\item_dialog.py:614
+#: addon\globalPlugins\core\item_dialog.py:391
+#: addon\globalPlugins\core\item_dialog.py:774
 #: addon\globalPlugins\core\settings_panel.py:102
 msgid "Type"
 msgstr "النوع"
 
 #. Translators: Label of the path or URL field in the action dialog.
-#: addon\globalPlugins\core\item_dialog.py:240
+#: addon\globalPlugins\core\item_dialog.py:397
 msgid "Path or URL"
 msgstr "المسار أو الرابط"
 
 #. Translators: Button that opens a file or folder chooser for the action path.
-#: addon\globalPlugins\core\item_dialog.py:243
+#: addon\globalPlugins\core\item_dialog.py:400
 msgid "Browse"
 msgstr "تصفح"
 
 #. Translators: Button to open a menu of variables to insert into the path or URL field.
 #. Translators: Button to open a menu of variables to insert into the arguments field.
 #. Translators: Button to open a menu of variables to insert into the snippet field.
-#: addon\globalPlugins\core\item_dialog.py:246
-#: addon\globalPlugins\core\item_dialog.py:257
-#: addon\globalPlugins\core\item_dialog.py:286
+#: addon\globalPlugins\core\item_dialog.py:403
+#: addon\globalPlugins\core\item_dialog.py:414
+#: addon\globalPlugins\core\item_dialog.py:443
 msgid "Insert &variable…"
 msgstr "إدراج م&تغير…"
 
 #. Translators: Label of the optional command line arguments field.
-#: addon\globalPlugins\core\item_dialog.py:253
+#: addon\globalPlugins\core\item_dialog.py:410
 msgid "Arguments (optional)"
 msgstr "الوسائط (اختياري)"
 
 #. Translators: Checkbox that starts a program with administrator rights.
-#: addon\globalPlugins\core\item_dialog.py:262
+#: addon\globalPlugins\core\item_dialog.py:419
 msgid "Run as &administrator"
 msgstr "التشغيل م&سؤولاً"
 
 #. Translators: Button that opens the NVDA command picker.
-#: addon\globalPlugins\core\item_dialog.py:271
+#: addon\globalPlugins\core\item_dialog.py:428
 msgid "Select command"
 msgstr "اختر أمرًا"
 
 #. Translators: Button that captures a key press and adds it to the keystrokes field.
-#: addon\globalPlugins\core\item_dialog.py:281
+#: addon\globalPlugins\core\item_dialog.py:438
 msgid "Add keystroke"
 msgstr "إضافة ضغطة"
 
 #. Translators: Label of the choice between typing, copying and pasting a snippet.
-#: addon\globalPlugins\core\item_dialog.py:293
+#: addon\globalPlugins\core\item_dialog.py:450
 msgid "Snippet action"
 msgstr "إجراء النص"
 
 #. Translators: Label of the delay between typed characters.
-#: addon\globalPlugins\core\item_dialog.py:302
-#: addon\globalPlugins\core\item_dialog.py:397
+#: addon\globalPlugins\core\item_dialog.py:459
+#: addon\globalPlugins\core\item_dialog.py:554
 msgid "Typing delay"
 msgstr "الفاصل بين الحروف بالثواني"
 
 #. Translators: Label of the delay before this action runs.
-#: addon\globalPlugins\core\item_dialog.py:311
+#: addon\globalPlugins\core\item_dialog.py:468
 msgid "Delay before executing this action (seconds)"
 msgstr "مدة التأخير قبل تنفيذ هذا الإجراء (ثواني)"
 
 #. Translators: Button that runs only this action, to try it.
 #. Translators: Label for the Test button in the settings panel.
-#: addon\globalPlugins\core\item_dialog.py:322
+#: addon\globalPlugins\core\item_dialog.py:479
 #: addon\globalPlugins\core\settings_panel.py:119
 msgid "&Test"
 msgstr "تج&ربة"
 
 #. Translators: Label of the keystrokes field; one key or shortcut per line.
-#: addon\globalPlugins\core\item_dialog.py:390
+#: addon\globalPlugins\core\item_dialog.py:547
 msgid "Keystrokes (one per line, e.g. 'down 5')"
 msgstr "ضغطات المفاتيح (واحدة في كل سطر، مثل: down 5)"
 
 #. Translators: Label of the delay between simulated key presses.
-#: addon\globalPlugins\core\item_dialog.py:392
+#: addon\globalPlugins\core\item_dialog.py:549
 msgid "Delay between keystrokes (seconds)"
 msgstr "الفاصل بين الضغطات (ثواني)"
 
 #. Translators: Menu item to insert the {date} variable into the text field.
-#: addon\globalPlugins\core\item_dialog.py:417
+#: addon\globalPlugins\core\item_dialog.py:574
 msgid "&Date"
 msgstr "ال&تاريخ"
 
 #. Translators: Menu item to insert the {time} variable into the text field.
-#: addon\globalPlugins\core\item_dialog.py:419
+#: addon\globalPlugins\core\item_dialog.py:576
 msgid "&Time"
 msgstr "ال&وقت"
 
 #. Translators: Menu item to insert the {clipboard} variable into the text field.
-#: addon\globalPlugins\core\item_dialog.py:421
+#: addon\globalPlugins\core\item_dialog.py:578
 msgid "&Clipboard text"
 msgstr "نص ال&حافظة"
 
 #. Translators: Menu item to insert the {selection} variable into the text field.
-#: addon\globalPlugins\core\item_dialog.py:423
+#: addon\globalPlugins\core\item_dialog.py:580
 msgid "&Selected text"
 msgstr "&النص المحدد"
 
 #. Translators: Menu item to insert the {file} variable into the text field.
-#: addon\globalPlugins\core\item_dialog.py:425
+#: addon\globalPlugins\core\item_dialog.py:582
 msgid "Selected &file (File Explorer)"
 msgstr "ال&ملف المحدد (مستكشف الملفات)"
 
 #. Translators: Menu item to insert the {folder} variable into the text field.
-#: addon\globalPlugins\core\item_dialog.py:427
+#: addon\globalPlugins\core\item_dialog.py:584
 msgid "Open f&older (File Explorer)"
 msgstr "الم&جلد المفتوح (مستكشف الملفات)"
 
 #. Translators: Title of the folder chooser.
-#: addon\globalPlugins\core\item_dialog.py:453
+#: addon\globalPlugins\core\item_dialog.py:610
 msgid "Select a folder"
 msgstr "اختر مجلدًا"
 
 #. Translators: Titles of the program and file choosers.
-#: addon\globalPlugins\core\item_dialog.py:456
+#: addon\globalPlugins\core\item_dialog.py:613
 msgid "Select a program"
 msgstr "اختر برنامجًا"
 
-#: addon\globalPlugins\core\item_dialog.py:456
+#: addon\globalPlugins\core\item_dialog.py:613
 msgid "Select a file"
 msgstr "اختر ملفًا"
 
 #. Translators: Error shown when the action's main field is empty.
 #. Translators: Error shown when the item has no name or no shortcut.
-#: addon\globalPlugins\core\item_dialog.py:500
-#: addon\globalPlugins\core\item_dialog.py:904
+#: addon\globalPlugins\core\item_dialog.py:660
+#: addon\globalPlugins\core\item_dialog.py:1065
 msgid "All fields are required."
 msgstr "كافة الحقول مطلوبة."
 
-#: addon\globalPlugins\core\item_dialog.py:511
+#: addon\globalPlugins\core\item_dialog.py:671
 #, python-brace-format
 msgid ""
 "The specified path was not found on your system:\n"
@@ -538,188 +593,188 @@ msgstr ""
 "هل ترغب في حفظ هذا الإجراء على أية حال؟"
 
 #. Translators: Error shown when the action delay is not a number.
-#: addon\globalPlugins\core\item_dialog.py:520
+#: addon\globalPlugins\core\item_dialog.py:680
 msgid "Delay must be a valid number."
 msgstr "يجب أن يكون رقمًا صالحًا."
 
 #. Translators: Error shown when the action delay is negative.
-#: addon\globalPlugins\core\item_dialog.py:522
+#: addon\globalPlugins\core\item_dialog.py:682
 msgid "Delay must be zero or greater."
 msgstr "يجب أن يكون رقمًا صالحًا."
 
 #. Translators: Error shown when the typing delay is negative.
-#: addon\globalPlugins\core\item_dialog.py:536
+#: addon\globalPlugins\core\item_dialog.py:696
 msgid "Typing delay must be zero or greater."
 msgstr "يجب أن يكون تأخير الكتابة رقمًا صالحًا."
 
 #. Translators: Error shown when the keystroke delay is not a number.
-#: addon\globalPlugins\core\item_dialog.py:547
+#: addon\globalPlugins\core\item_dialog.py:707
 msgid "Delay between keystrokes must be a valid number."
 msgstr "يجب أن يكون الفاصل رقمًا صالحًا."
 
 #. Translators: Error shown when the keystroke delay is negative.
-#: addon\globalPlugins\core\item_dialog.py:549
+#: addon\globalPlugins\core\item_dialog.py:709
 msgid "Delay between keystrokes must be zero or greater."
 msgstr "يجب أن يكون الفاصل صفرًا أو أكبر."
 
 #. Translators: Label of the item name field.
 #. Translators: Column label for item name in the list.
-#: addon\globalPlugins\core\item_dialog.py:604
+#: addon\globalPlugins\core\item_dialog.py:764
 #: addon\globalPlugins\core\settings_panel.py:100
 msgid "Name"
 msgstr "الاسم"
 
 #. Translators: Label of the item's action list.
-#: addon\globalPlugins\core\item_dialog.py:607
+#: addon\globalPlugins\core\item_dialog.py:767
 msgid "Actions"
 msgstr "الإجراءات"
 
 #. Translators: Column header for the delay before an action.
-#: addon\globalPlugins\core\item_dialog.py:616
+#: addon\globalPlugins\core\item_dialog.py:776
 msgid "Delay"
 msgstr "التأخير"
 
 #. Translators: Column header for the action details.
 #. Translators: Column label for details in the list.
-#: addon\globalPlugins\core\item_dialog.py:618
+#: addon\globalPlugins\core\item_dialog.py:778
 #: addon\globalPlugins\core\settings_panel.py:106
 msgid "Details"
 msgstr "تفاصيل"
 
 #. Translators: Button that adds an action.
 #. Translators: Label for the Add button in the settings panel.
-#: addon\globalPlugins\core\item_dialog.py:623
+#: addon\globalPlugins\core\item_dialog.py:783
 #: addon\globalPlugins\core\settings_panel.py:111
 msgid "&Add"
 msgstr "إ&ضافة"
 
 #. Translators: Button that edits the selected action.
 #. Translators: Label for the Edit button in the settings panel.
-#: addon\globalPlugins\core\item_dialog.py:625
+#: addon\globalPlugins\core\item_dialog.py:785
 #: addon\globalPlugins\core\settings_panel.py:113
 msgid "&Edit"
 msgstr "&تحرير"
 
 #. Translators: Button that deletes the selected action.
 #. Translators: Label for the Delete button in the settings panel.
-#: addon\globalPlugins\core\item_dialog.py:627
+#: addon\globalPlugins\core\item_dialog.py:787
 #: addon\globalPlugins\core\settings_panel.py:115
 msgid "&Delete"
 msgstr "&حذف"
 
 #. Translators: Button that moves the selected action up.
-#: addon\globalPlugins\core\item_dialog.py:629
+#: addon\globalPlugins\core\item_dialog.py:789
 msgid "Move &up"
 msgstr "نقل لل&أعلى"
 
 #. Translators: Button that moves the selected action down.
-#: addon\globalPlugins\core\item_dialog.py:631
+#: addon\globalPlugins\core\item_dialog.py:791
 msgid "Move do&wn"
 msgstr "نقل للأ&سفل"
 
 #. Translators: Label of the pause between the item's actions.
-#: addon\globalPlugins\core\item_dialog.py:636
+#: addon\globalPlugins\core\item_dialog.py:796
 msgid "Interval between actions (seconds)"
 msgstr "الفاصل الزمني بين الإجراءات (ثواني)"
 
 #. Translators: Checkbox that stops the item when one of its actions fails.
-#: addon\globalPlugins\core\item_dialog.py:645
+#: addon\globalPlugins\core\item_dialog.py:805
 msgid "Stop executing remaining actions if an action fails"
 msgstr "إيقاف تنفيذ بقية الإجراءات إذا فشل أحدها"
 
 #. Translators: Label of the choice whether this item speaks its name when it runs.
-#: addon\globalPlugins\core\item_dialog.py:652
+#: addon\globalPlugins\core\item_dialog.py:812
 msgid "Announce the name when this item runs"
 msgstr "نطق الاسم عند تشغيل هذا العنصر"
 
 #. Translators: Checkbox that turns an item on or off without deleting it.
-#: addon\globalPlugins\core\item_dialog.py:659
+#: addon\globalPlugins\core\item_dialog.py:819
 msgid "Enabled"
 msgstr "مفعّل"
 
 #. Translators: Label of the button that sets the item's shortcut.
 #. Translators: Column label for shortcut in the list.
-#: addon\globalPlugins\core\item_dialog.py:671
+#: addon\globalPlugins\core\item_dialog.py:831
 #: addon\globalPlugins\core\settings_panel.py:104
 msgid "Shortcut"
 msgstr "الاختصار"
 
 #. Translators: Checkbox that limits the item to the apps named in the next field.
-#: addon\globalPlugins\core\item_dialog.py:713
+#: addon\globalPlugins\core\item_dialog.py:873
 msgid "Restrict this shortcut to work in certain apps"
 msgstr "تقييد عمل هذا الاختصار بتطبيقات محددة"
 
 #. Translators: Label of the field for the apps the item is limited to.
-#: addon\globalPlugins\core\item_dialog.py:715
+#: addon\globalPlugins\core\item_dialog.py:875
 msgid "App names, separated by commas"
 msgstr "أسماء التطبيقات، مفصولة بفواصل"
 
 #. Translators: Hint shown inside the empty app names field.
-#: addon\globalPlugins\core\item_dialog.py:718
+#: addon\globalPlugins\core\item_dialog.py:878
 msgid "notepad, winword"
 msgstr "notepad, winword"
 
 #. Translators: Label of the shortcut button. {gesture} is the shortcut, for example g.
-#: addon\globalPlugins\core\item_dialog.py:753
+#: addon\globalPlugins\core\item_dialog.py:913
 #, python-brace-format
 msgid "Shortcut key: {gesture}"
 msgstr "مفتاح الاختصار: {gesture}"
 
 #. Translators: Label of the shortcut button when no shortcut is set.
-#: addon\globalPlugins\core\item_dialog.py:756
+#: addon\globalPlugins\core\item_dialog.py:916
 msgid "Shortcut key: Undefined"
 msgstr "مفتاح الاختصار: غير محدد"
 
 #. Translators: Title of the dialog that adds an action.
-#: addon\globalPlugins\core\item_dialog.py:799
+#: addon\globalPlugins\core\item_dialog.py:959
 msgid "Add action"
 msgstr "إضافة إجراء"
 
 #. Translators: Title of the dialog that edits an action.
-#: addon\globalPlugins\core\item_dialog.py:811
+#: addon\globalPlugins\core\item_dialog.py:971
 msgid "Edit action"
 msgstr "تعديل الإجراء"
 
 #. Translators: Question before deleting an action.
-#: addon\globalPlugins\core\item_dialog.py:825
+#: addon\globalPlugins\core\item_dialog.py:985
 msgid "Are you sure you would like to delete the selected action?"
 msgstr "هل أنت متأكد من رغبتك في حذف العنصر المحدد؟"
 
 #. Translators: Error shown when the captured shortcut is one of the add-on's own commands.
 #. Translators: Error shown when the item's shortcut is one of the add-on's own commands.
-#: addon\globalPlugins\core\item_dialog.py:882
-#: addon\globalPlugins\core\item_dialog.py:933
+#: addon\globalPlugins\core\item_dialog.py:1046
+#: addon\globalPlugins\core\item_dialog.py:1094
 msgid "This shortcut is reserved for instant Access."
 msgstr "هذا الاختصار محجوز لإضافة الوصول الفوري."
 
 #. Translators: Error shown when the item has no actions.
-#: addon\globalPlugins\core\item_dialog.py:908
+#: addon\globalPlugins\core\item_dialog.py:1069
 msgid "At least one action is required."
 msgstr "مطلوب إجراء واحد على الأقل."
 
 #. Translators: Error shown when app restriction is on but the app name is empty.
-#: addon\globalPlugins\core\item_dialog.py:913
+#: addon\globalPlugins\core\item_dialog.py:1074
 msgid "App name is required when app restriction is enabled."
 msgstr "اسم التطبيق مطلوب عند تمكين تقييد التطبيق."
 
 #. Translators: Error shown when the interval between actions is negative.
-#: addon\globalPlugins\core\item_dialog.py:924
+#: addon\globalPlugins\core\item_dialog.py:1085
 msgid "Interval must be zero or greater."
 msgstr "يجب أن يكون الفاصل صفرًا أو أكبر."
 
 #. Translators: Error shown when another item has the same name.
-#: addon\globalPlugins\core\item_dialog.py:948
+#: addon\globalPlugins\core\item_dialog.py:1109
 msgid "This name already exists."
 msgstr "هذا الاسم مستخدم بالفعل."
 
 #. Translators: Error shown when an app-specific shortcut conflicts with an existing item.
-#: addon\globalPlugins\core\item_dialog.py:961
+#: addon\globalPlugins\core\item_dialog.py:1122
 #, python-brace-format
 msgid "This shortcut is already assigned to '{name}' for this app."
 msgstr "هذا الاختصار معين مسبقًا لـ '{name}' لهذا التطبيق."
 
 #. Translators: Error shown when a global shortcut conflicts with an existing item.
-#: addon\globalPlugins\core\item_dialog.py:966
+#: addon\globalPlugins\core\item_dialog.py:1127
 #, python-brace-format
 msgid "This global shortcut is already assigned to '{name}'."
 msgstr "هذا الاختصار العام معين مسبقًا لـ '{name}'."
@@ -753,70 +808,80 @@ msgid "Error: NVDA command is not currently available"
 msgstr "خطأ: اختصار NVDA غير متاح حاليًا"
 
 #. Translators: Announced when variables are used in arguments of a batch file.
-#: addon\globalPlugins\core\placeholders.py:197
+#: addon\globalPlugins\core\placeholders.py:355
 msgid "Error: Cannot use variables in batch file arguments."
 msgstr "خطأ: لا يمكن استعمال هذه المتغيرات في وسائط ملفات bat وcmd."
 
 #. Translators: Announced when {selection} is used but nothing is selected.
-#: addon\globalPlugins\core\placeholders.py:200
+#: addon\globalPlugins\core\placeholders.py:358
 msgid "No text is selected."
 msgstr "لا يوجد نص محدد."
 
 #. Translators: Announced when {file} is used but no file is selected in File Explorer.
-#: addon\globalPlugins\core\placeholders.py:203
+#: addon\globalPlugins\core\placeholders.py:361
 msgid "No file is selected in File Explorer."
 msgstr "لم يُحدَّد ملف في مستكشف الملفات."
 
 #. Translators: Announced when {folder} is used but no folder is open in File Explorer.
-#: addon\globalPlugins\core\placeholders.py:206
+#: addon\globalPlugins\core\placeholders.py:364
 msgid "No folder is open in File Explorer."
 msgstr "لا يوجد مجلد مفتوح في مستكشف الملفات."
 
 #. Translators: Announced when instant Access mode is turned on but no items exist.
-#: addon\globalPlugins\core\plugin.py:226
+#: addon\globalPlugins\core\plugin.py:240
 msgid "No commands configured."
 msgstr "لم يتم إعداد أي أوامر."
 
 #. Translators: Short announcement when instant Access mode turns on (advanced verbosity).
-#: addon\globalPlugins\core\plugin.py:234
+#: addon\globalPlugins\core\plugin.py:249
 msgid "On"
 msgstr "تشغيل"
 
 #. Translators: Announced when instant Access mode turns on. {count} is the number of usable items.
-#: addon\globalPlugins\core\plugin.py:239
+#: addon\globalPlugins\core\plugin.py:254
 #, python-brace-format
 msgid "instant Access On. {count} commands loaded"
 msgstr "تم تشغيل الوصول الفوري. تم تحميل {count} من الأوامر"
 
 #. Translators: Short announcement when instant Access mode turns off (advanced verbosity).
-#: addon\globalPlugins\core\plugin.py:254
+#: addon\globalPlugins\core\plugin.py:270
 msgid "Off"
 msgstr "إيقاف"
 
 #. Translators: Announced when instant Access mode turns off.
-#: addon\globalPlugins\core\plugin.py:257
+#: addon\globalPlugins\core\plugin.py:273
 msgid "instant Access Off"
 msgstr "تم إيقاف الوصول الفوري"
 
 #. Translators: Announced when a key with no item is pressed in instant Access mode.
-#: addon\globalPlugins\core\plugin.py:268
+#: addon\globalPlugins\core\plugin.py:287
 msgid "This gesture has no command assigned."
 msgstr "لم يتم تخصيص أمر لهذا الاختصار."
 
+#. Translators: Announced when a shortcut belongs only to another application.
+#: addon\globalPlugins\core\plugin.py:291
+msgid "No item is available for this shortcut in this application."
+msgstr "لا يوجد عنصر متاح لهذا الاختصار في هذا التطبيق."
+
 #. Translators: Announced when browsing the layer but no item can run in the current application.
 #. Translators: Shown when no items can run in the current application.
-#: addon\globalPlugins\core\plugin.py:326
-#: addon\globalPlugins\core\plugin.py:350
+#: addon\globalPlugins\core\plugin.py:355
+#: addon\globalPlugins\core\plugin.py:382
 msgid "No items are available in this application."
 msgstr "لا توجد عناصر متاحة في هذا التطبيق."
 
+#. Translators: Announced when Enter is pressed in browse mode before selecting an item.
+#: addon\globalPlugins\core\plugin.py:372
+msgid "No item selected."
+msgstr "لم يُحدَّد عنصر."
+
 #. Translators: Message announced when current application name could not be determined.
-#: addon\globalPlugins\core\plugin.py:374
+#: addon\globalPlugins\core\plugin.py:406
 msgid "Could not determine current application name."
 msgstr "تعذر تحديد اسم التطبيق الحالي."
 
 #. Translators: Message announced after the current app name was copied to the clipboard.
-#: addon\globalPlugins\core\plugin.py:379
+#: addon\globalPlugins\core\plugin.py:411
 msgid "App name copied to clipboard."
 msgstr "تم نسخ اسم التطبيق إلى الحافظة."
 
@@ -1081,39 +1146,65 @@ msgid ""
 msgstr ""
 "\n"
 "- الإصدار 2026.7:\n"
-"  - البحث عن العناصر وتشغيلها: القائمة التي يفتحها F1 أو H، مع تفعيل التصفح، صارت تقبل التصفية، ويشغّل Enter العنصر المحدد.\n"
+"  - البحث عن العناصر وتشغيلها: القائمة التي يفتحها F1 أو H، مع تفعيل التصفح، "
+"صارت تقبل التصفية، ويشغّل Enter العنصر المحدد.\n"
 "  - إيقاف العنصر الجاري: اضغط NVDA+E أثناء تشغيل عنصر أو اختبار.\n"
-"  - المتغيرات: استعمل التاريخ والوقت والحافظة والنص المحدد والملف أو المجلد من مستكشف الملفات في النصوص الجاهزة وعناوين المواقع ووسائط البرامج. وإن كان في نصوصك القديمة اسم متغير بين قوسين معقوفين فإنه يُستبدل الآن، فراجع هذه العناصر بعد التحديث.\n"
+"  - المتغيرات: استعمل التاريخ والوقت والحافظة والنص المحدد والملف أو المجلد "
+"من مستكشف الملفات في النصوص الجاهزة وعناوين المواقع ووسائط البرامج. وإن كان "
+"في نصوصك القديمة اسم متغير بين قوسين معقوفين فإنه يُستبدل الآن، فراجع هذه "
+"العناصر بعد التحديث.\n"
 "  - عدة تطبيقات للعنصر الواحد، ويُملأ اسم التطبيق تلقائياً.\n"
-"  - إعادة ترتيب العناصر بـ Ctrl+Up وCtrl+Down، وتصفية قائمة الإعدادات، وتعطيل العناصر دون حذفها.\n"
+"  - إعادة ترتيب العناصر بـ Ctrl+Up وCtrl+Down، وتصفية قائمة الإعدادات، "
+"وتعطيل العناصر دون حذفها.\n"
 "  - اختيار نطق اسم العنصر عند تشغيله أو عدمه.\n"
 "  - تشغيل البرامج بصلاحيات المسؤول، وتسجيل ضغطات المفاتيح بزر.\n"
-"  - يمكن دمج العناصر الجديدة عند الاستيراد، ويبقى ما نسخته بعد لصق النص الجاهز.\n"
-"  - إصلاحات: ضغطات مثل Shift+End تحدد النص الآن، والتحرير يبقي العنصر في مكانه، والاختصارات التي فيها مفتاح Windows تعمل بعد إعادة تشغيل NVDA. وعادت البرامج مثل notepad تعمل حين تغيّر إضافة أخرى طريقة NVDA في العثور على البرامج، وصار النقل للأسفل بـ Alt+W.\n"
+"  - يمكن دمج العناصر الجديدة عند الاستيراد، ويبقى ما نسخته بعد لصق النص "
+"الجاهز.\n"
+"  - إصلاحات: ضغطات مثل Shift+End تحدد النص الآن، والتحرير يبقي العنصر في "
+"مكانه، والاختصارات التي فيها مفتاح Windows تعمل بعد إعادة تشغيل NVDA. وعادت "
+"البرامج مثل notepad تعمل حين تغيّر إضافة أخرى طريقة NVDA في العثور على "
+"البرامج، وصار النقل للأسفل بـ Alt+W.\n"
 "- الإصدار 2026.6:\n"
-"  - تصفح العناصر: في وضع الوصول الفوري، استخدم الأسهم أو Tab لسماع عناصرك وEnter لتشغيل أحدها، وF1 أو H لعرضها جميعاً. فعّل الميزة من إعدادات الإضافة.\n"
-"  - إعدادات أكثر أماناً: يمكن استعادة ملف الإعدادات التالف أو المفقود من النسخة الاحتياطية، ولم تعد عناصرك تضيع عند حدوث خطأ.\n"
-"  - عنصر واحد في كل مرة: تُنفَّذ العناصر الآن واحداً تلو الآخر، فلا تختلط النصوص وضغطات المفاتيح.\n"
-"  - تكتمل أوامر NVDA قبل بدء الإجراء التالي، ويعمل خيار «الإيقاف عند الخطأ» بشكل صحيح.\n"
+"  - تصفح العناصر: في وضع الوصول الفوري، استخدم الأسهم أو Tab لسماع عناصرك "
+"وEnter لتشغيل أحدها، وF1 أو H لعرضها جميعاً. فعّل الميزة من إعدادات الإضافة.\n"
+"  - إعدادات أكثر أماناً: يمكن استعادة ملف الإعدادات التالف أو المفقود من "
+"النسخة الاحتياطية، ولم تعد عناصرك تضيع عند حدوث خطأ.\n"
+"  - عنصر واحد في كل مرة: تُنفَّذ العناصر الآن واحداً تلو الآخر، فلا تختلط النصوص "
+"وضغطات المفاتيح.\n"
+"  - تكتمل أوامر NVDA قبل بدء الإجراء التالي، ويعمل خيار «الإيقاف عند الخطأ» "
+"بشكل صحيح.\n"
 "  - لم تعد مفاتيح مثل Shift أو Ctrl تبقى مضغوطة عند تعثر الكتابة.\n"
-"  - تعمل ملفات الدفعات الموجودة في مجلدات تحتوي أسماؤها على مسافات بشكل صحيح.\n"
+"  - تعمل ملفات الدفعات الموجودة في مجلدات تحتوي أسماؤها على مسافات بشكل "
+"صحيح.\n"
 "  - يُحتفظ بما كتبته في مربع الحوار إذا تعذر الحفظ.\n"
 "- الإصدار 2026.5:\n"
-"  - تكرار العناصر: استنساخ العناصر بكافة إجراءاتها وإعداداتها بسهولة عبر زر تكرار جديد.\n"
-"  - اختبار الإجراءات: تجربة الإجراءات منفردة مع مهلة إعداد تلقائية مدتها 3 ثوانٍ لإجراءات الكتابة وضغط المفاتيح.\n"
-"  - إيقاف التنفيذ عند الخطأ: خيار لإيقاف بقية الإجراءات في السلسلة فور تعثر أحدها.\n"
-"  - تكامل النظام: دعم أوامر PATH وسكربتات الدفعات (.bat/.cmd) وبروتوكولات الروابط المخصصة (مثل mailto: و ms-settings:).\n"
-"  - سهولة التنقل بلوحة المفاتيح: Enter للتحرير، Delete للحذف مع التأكيد، و Ctrl+Up/Down لإعادة ترتيب الإجراءات.\n"
-"  - الأمان والتعافي: حفظ ذري للتهيئة، نسخ احتياطي تلقائي (config.json.bak)، ومطالبة باستعادة النسخة عند تلف الملف.\n"
-"  - تحديث أدوات البناء: التوافق التام مع معايير قالب addonTemplate الرسمي (PEP 735، uv، prek.toml).\n"
+"  - تكرار العناصر: استنساخ العناصر بكافة إجراءاتها وإعداداتها بسهولة عبر زر "
+"تكرار جديد.\n"
+"  - اختبار الإجراءات: تجربة الإجراءات منفردة مع مهلة إعداد تلقائية مدتها 3 "
+"ثوانٍ لإجراءات الكتابة وضغط المفاتيح.\n"
+"  - إيقاف التنفيذ عند الخطأ: خيار لإيقاف بقية الإجراءات في السلسلة فور تعثر "
+"أحدها.\n"
+"  - تكامل النظام: دعم أوامر PATH وسكربتات الدفعات (.bat/.cmd) وبروتوكولات "
+"الروابط المخصصة (مثل mailto: و ms-settings:).\n"
+"  - سهولة التنقل بلوحة المفاتيح: Enter للتحرير، Delete للحذف مع التأكيد، و "
+"Ctrl+Up/Down لإعادة ترتيب الإجراءات.\n"
+"  - الأمان والتعافي: حفظ ذري للتهيئة، نسخ احتياطي تلقائي (config.json.bak)، "
+"ومطالبة باستعادة النسخة عند تلف الملف.\n"
+"  - تحديث أدوات البناء: التوافق التام مع معايير قالب addonTemplate الرسمي "
+"(PEP 735، uv، prek.toml).\n"
 "- الإصدار 2026.4:\n"
-"  - ميزة جديدة: محاكاة ضغطات مفاتيح متسلسلة (ماكرو) تتيح للمستخدمين المحترفين تنفيذ اختصارات لوحة المفاتيح بمهل زمنية مخصصة.\n"
+"  - ميزة جديدة: محاكاة ضغطات مفاتيح متسلسلة (ماكرو) تتيح للمستخدمين "
+"المحترفين تنفيذ اختصارات لوحة المفاتيح بمهل زمنية مخصصة.\n"
 "  - جودة الكود: إعادة هيكلة الكود الأساسي لتحسين جودته ومنع التكرار.\n"
-"  - التوثيق: تحديث دليل المستخدم باللغتين العربية والإنجليزية لتوثيق الميزة الجديدة.\n"
+"  - التوثيق: تحديث دليل المستخدم باللغتين العربية والإنجليزية لتوثيق الميزة "
+"الجديدة.\n"
 "- الإصدار 2026.3: إصدار رسمي محدث.\n"
 "  - إصلاح التحميل: حل مشكلة حرجة منعت تحميل الإضافة في بعض بيئات NVDA.\n"
 "  - التوثيق: تحديث دليل المستخدم العربي بالكامل لتوفير توجيهات أوضح.\n"
 "  - الاستقرار العام: تحسينات داخلية لتوفير أداء أكثر سلاسة."
+
+#~ msgid "Error: Could not open the item"
+#~ msgstr "خطأ: تعذر فتح العنصر"
 
 #~ msgid ""
 #~ "Up and down arrows or Tab and Shift+Tab: browse items. Enter: run the "

@@ -78,7 +78,9 @@ class ExecutionTests(unittest.TestCase):
 	def test_typing_uses_real_vendor_without_name_error(self):
 		backend.type_unicode.reset_mock()
 		self.assertTrue(
-			ex.executeInstantAction({"type": "TextSnippets", "path": "abc", "typingDelay": 0})
+			ex.executeInstantAction(
+				{"type": "TextSnippets", "path": "abc", "textAction": "type", "typingDelay": 0}
+			)
 		)
 		self.assertEqual([c.args[0] for c in backend.type_unicode.call_args_list], list("abc"))
 
@@ -115,7 +117,9 @@ class ExecutionTests(unittest.TestCase):
 	def test_typing_failure_is_a_normal_failure(self):
 		with patch.object(backend, "type_unicode", side_effect=OSError("input failed")):
 			self.assertFalse(
-				ex.executeInstantAction({"type": "TextSnippets", "path": "abc", "typingDelay": 0})
+				ex.executeInstantAction(
+					{"type": "TextSnippets", "path": "abc", "textAction": "type", "typingDelay": 0}
+				)
 			)
 
 	def test_continue_after_exception_and_stop_on_error(self):
@@ -285,6 +289,7 @@ class ExecutionTests(unittest.TestCase):
 
 		with (
 			patch.object(ex, "setClipboardText", side_effect=copy),
+			patch.object(ex, "_getClipboardText", return_value=""),
 			patch.object(keyboard, "send", side_effect=lambda key: pasted.append(clipboard[0])),
 		):
 			runner = self.runner()
@@ -506,7 +511,7 @@ class ExecutionTests(unittest.TestCase):
 			patch.object(ex, "executeInstantAction", return_value=True) as actionMock,
 			patch.object(ex, "_captureContextOnMainThread", return_value={"selection": "S"}) as capture,
 		):
-			runner.submit({"actions": [{"type": "TextSnippets", "path": "plain {date}"}]}).result(timeout=1)
+			runner.submit({"actions": [{"type": "TextSnippets", "path": "plain text"}]}).result(timeout=1)
 			capture.assert_not_called()
 			runner.submit({"actions": [{"type": "TextSnippets", "path": "{selection}"}]}).result(timeout=1)
 			capture.assert_called_once()
@@ -632,23 +637,249 @@ class ExecutionTests(unittest.TestCase):
 		with (
 			patch.object(ex.api, "getClipData", return_value="old", create=True),
 			patch.object(ex.api, "copyToClip", side_effect=lambda text, notify: events.append(text) or True),
-			patch.object(ex.keyboard, "send", side_effect=lambda keys: cancelEvent.set()),
+			patch.object(ex.keyboard, "send", side_effect=lambda keys, **kwargs: cancelEvent.set()),
 			patch.object(ex, "_wait", side_effect=lambda delay, event=None: events.append(("wait", event))),
 		):
 			ex.executeInstantAction({"type": "TextSnippets", "path": "s", "textAction": "paste"}, cancelEvent)
 		self.assertEqual(events, ["s", ("wait", None), "old"])
 
 	def test_failed_clipboard_restore_is_spoken(self):
-		results = iter([True, False])
 		with (
 			patch.object(ex.api, "getClipData", return_value="old", create=True),
-			patch.object(ex.api, "copyToClip", side_effect=lambda text, notify: next(results)),
+			patch.object(ex.api, "copyToClip", side_effect=lambda text, notify: text != "old"),
 			patch.object(ex.keyboard, "send"),
 			patch.object(ex, "PASTE_SETTLE_SECONDS", 0),
+			patch.object(ex, "CLIPBOARD_RETRY_DELAY_SECONDS", 0),
 			patch.object(ex, "queueMessage") as message,
 		):
 			ex.executeInstantAction({"type": "TextSnippets", "path": "s", "textAction": "paste"})
 		message.assert_called_once()
+
+	def test_text_snippet_ui_defaults_to_paste_while_legacy_omitted_stays_type(self):
+		from auditcore.constants import DEFAULT_TEXT_SNIPPET_ACTION, TEXT_SNIPPET_ACTION_VALUES
+
+		self.assertEqual(TEXT_SNIPPET_ACTION_VALUES[0], "paste")
+		self.assertEqual(DEFAULT_TEXT_SNIPPET_ACTION, "paste")
+
+		# Omitted textAction preserves legacy "type" behavior.
+		backend.type_unicode.reset_mock()
+		self.assertTrue(ex.executeInstantAction({"type": "TextSnippets", "path": "hi", "typingDelay": 0}))
+		self.assertEqual([c.args[0] for c in backend.type_unicode.call_args_list], ["h", "i"])
+
+		# Explicit "paste" copies, pastes, and releases stuck modifiers.
+		clipboard = []
+		with (
+			patch.object(ex.api, "getClipData", return_value="", create=True),
+			patch.object(ex.api, "copyToClip", side_effect=lambda text, notify: clipboard.append(text) or True),
+			patch.object(ex.keyboard, "send") as send,
+			patch.object(ex.keyboard, "release_stuck_modifiers") as releaseMods,
+			patch.object(ex, "PASTE_SETTLE_SECONDS", 0),
+		):
+			self.assertTrue(
+				ex.executeInstantAction({"type": "TextSnippets", "path": "hello", "textAction": "paste"})
+			)
+		self.assertEqual(clipboard, ["hello"])
+		send.assert_called_once_with("ctrl+v")
+		releaseMods.assert_called_once()
+
+	def test_set_clipboard_on_main_thread_does_not_sleep(self):
+		with (
+			patch.object(ex.api, "copyToClip", return_value=False),
+			patch.object(ex.time, "sleep") as sleepMock,
+		):
+			self.assertFalse(ex.setClipboardText("abc"))
+		sleepMock.assert_not_called()
+
+	def test_date_boundary_spacing_and_escaped_braces(self):
+		import auditcore.placeholders as ph
+
+		self.assertEqual(
+			ph.applyDateBoundarySpacing("{date}", "2026-12-14", {"charBefore": "a", "charAfter": "b"}),
+			" 2026-12-14 ",
+		)
+		self.assertEqual(
+			ph.applyDateBoundarySpacing("{date}", "2026-12-14", {"charBefore": " ", "charAfter": "\n"}),
+			"2026-12-14",
+		)
+		self.assertEqual(
+			ph.applyDateBoundarySpacing("({date})", "(2026-12-14)", {"charBefore": "a", "charAfter": "b"}),
+			"(2026-12-14)",
+		)
+		self.assertEqual(
+			ph.applyDateBoundarySpacing("{{{date}}}", "{2026-12-14}", {"charBefore": "a", "charAfter": "b"}),
+			"{2026-12-14}",
+		)
+		self.assertEqual(
+			ph.applyDateBoundarySpacing("Date: {date}", "Date: 2026-12-14", {"charBefore": "x", "charAfter": "y"}),
+			"Date: 2026-12-14 ",
+		)
+		for before, after in (("(", ")"), ('"', '"'), ("«", "»"), ("", "."), ("", "،")):
+			with self.subTest(before=before, after=after):
+				self.assertEqual(
+					ph.applyDateBoundarySpacing("{date}", "2026-12-14", {"charBefore": before, "charAfter": after}),
+					"2026-12-14",
+				)
+
+	def test_focus_is_single_line_only_when_the_control_says_so(self):
+		import sys
+		import auditcore.placeholders as ph
+
+		roleEnum = types.SimpleNamespace(
+			EDITABLETEXT=8, PASSWORDEDIT=123, COMBOBOX=13, DOCUMENT=52, TERMINAL=82
+		)
+		stateEnum = types.SimpleNamespace(MULTILINE=1 << 20, EDITABLE=1 << 26)
+		fakeControlTypes = types.SimpleNamespace(Role=roleEnum, State=stateEnum)
+
+		class EditBase(types.SimpleNamespace):
+			"""Stands in for NVDA's class of Windows edit controls."""
+
+		class OtherObject(types.SimpleNamespace):
+			"""Any other control, such as a UIA one."""
+
+		ia2SingleLine = {"IA2States": 0x2000}
+		cases = (
+			(EditBase, {}, roleEnum.EDITABLETEXT, set(), True),
+			(EditBase, {}, roleEnum.EDITABLETEXT, {stateEnum.MULTILINE}, False),
+			(EditBase, {}, roleEnum.PASSWORDEDIT, set(), True),
+			(OtherObject, ia2SingleLine, roleEnum.EDITABLETEXT, set(), True),
+			(OtherObject, ia2SingleLine, roleEnum.COMBOBOX, {stateEnum.EDITABLE}, True),
+			(OtherObject, ia2SingleLine, roleEnum.COMBOBOX, set(), False),
+			(OtherObject, {"IA2States": 0x200}, roleEnum.EDITABLETEXT, {stateEnum.MULTILINE}, False),
+			# NVDA reports no MULTILINE state for any UIA field, so its absence decides nothing.
+			(OtherObject, {}, roleEnum.EDITABLETEXT, set(), False),
+			(OtherObject, {}, roleEnum.DOCUMENT, set(), False),
+			(OtherObject, {}, roleEnum.TERMINAL, set(), False),
+		)
+		fakeModules = {
+			"controlTypes": fakeControlTypes,
+			"NVDAObjects": types.ModuleType("NVDAObjects"),
+			"NVDAObjects.window": types.ModuleType("NVDAObjects.window"),
+			"NVDAObjects.window.edit": types.SimpleNamespace(EditBase=EditBase),
+		}
+		with patch.dict(sys.modules, fakeModules):
+			for objectClass, extra, role, states, expectedSingle in cases:
+				with self.subTest(objectClass=objectClass.__name__, extra=extra, role=role, states=states):
+					fakeFocus = objectClass(
+						role=role, states=states, appModule=types.SimpleNamespace(appName="Telegram"), **extra
+					)
+					with patch.object(ex.api, "getFocusObject", return_value=fakeFocus, create=True):
+						info = ph.getFocusInputInfo()
+					self.assertEqual(info, {"isSingleLine": expectedSingle, "appName": "telegram"})
+
+	def test_get_caret_neighbors_uses_selection_and_skips_browse_mode(self):
+		import auditcore.placeholders as ph
+
+		browseObj = types.SimpleNamespace(
+			treeInterceptor=types.SimpleNamespace(isReady=True, passThrough=False)
+		)
+		with patch.object(ex.api, "getFocusObject", return_value=browseObj, create=True):
+			self.assertEqual(ph.getCaretNeighbors(), {"charBefore": "", "charAfter": ""})
+
+		class FakeTextInfo:
+			def __init__(self, text, start, end):
+				self.buf = text
+				self.start = start
+				self.end = end
+
+			def copy(self):
+				return FakeTextInfo(self.buf, self.start, self.end)
+
+			def collapse(self, end=False):
+				if end:
+					self.start = self.end
+				else:
+					self.end = self.start
+
+			def move(self, unit, count):
+				pos = self.start + count
+				if pos < 0 or pos > len(self.buf):
+					return 0
+				self.start = self.end = pos
+				return count
+
+			def expand(self, unit):
+				self.end = min(len(self.buf), self.start + 1)
+
+			@property
+			def text(self):
+				return self.buf[self.start : self.end]
+
+		# "foo[bar]baz": selecting "bar" -> charBefore='o', charAfter='b' (NOT inside selection)
+		editObj = types.SimpleNamespace(
+			treeInterceptor=None,
+			makeTextInfo=lambda pos: FakeTextInfo("foobarbaz", 3, 6),
+		)
+		with patch.object(ex.api, "getFocusObject", return_value=editObj, create=True):
+			self.assertEqual(ph.getCaretNeighbors(), {"charBefore": "o", "charAfter": "b"})
+
+	def test_copy_and_paste_keep_windows_line_breaks(self):
+		import auditcore.placeholders as ph
+
+		for textAction in ("copy", "paste"):
+			with self.subTest(textAction=textAction):
+				self.assertEqual(ph.formatSnippetForTarget("a\r\nb", {}, textAction), ("a\r\nb", "\n"))
+		self.assertEqual(ph.formatSnippetForTarget("a\r\nb", {}, "type"), ("a\nb", "\n"))
+
+	def test_single_line_replaces_newlines_and_chat_app_uses_shift_enter(self):
+		import auditcore.placeholders as ph
+
+		self.assertEqual(
+			ph.formatSnippetForTarget("line1 \r\n line2\n\n\tline3", {"isSingleLine": True}, "paste"),
+			("line1 line2 line3", "\n"),
+		)
+		self.assertEqual(
+			ph.formatSnippetForTarget("line1\nline2", {"isSingleLine": False, "appName": "whatsapp.root"}, "type"),
+			("line1\nline2", "shift+enter"),
+		)
+		self.assertEqual(
+			ph.formatSnippetForTarget("line1\nline2", {"isSingleLine": False, "appName": "notepad"}, "type"),
+			("line1\nline2", "\n"),
+		)
+		with (
+			patch.object(keyboard, "send") as send,
+			patch.object(backend, "type_unicode") as typed,
+		):
+			self.assertTrue(
+				ex.executeInstantAction(
+					{"type": "TextSnippets", "path": "a\nb", "textAction": "type", "typingDelay": 0},
+					context={"isSingleLine": False, "appName": "telegram"},
+				)
+			)
+		send.assert_called_once_with("shift+enter")
+		self.assertEqual([c.args[0] for c in typed.call_args_list], ["a", "b"])
+
+	def test_specific_launch_failure_reasons_are_spoken(self):
+		self.assertFalse(ex.executeInstantAction({"type": "Folders", "path": ""}))
+		self.assertEqual(self.messages[-1], "Error: Folder path is empty")
+
+		with patch.object(ex.os.path, "exists", return_value=False):
+			self.assertFalse(ex.executeInstantAction({"type": "Folders", "path": r"C:\missing"}))
+		self.assertEqual(self.messages[-1], "Error: Folder not found")
+
+		with (
+			patch.object(ex.os.path, "exists", return_value=False),
+			patch.object(ex, "findOnPath", return_value=None),
+		):
+			self.assertFalse(ex.executeInstantAction({"type": "Programs", "path": "missing_tool"}))
+		self.assertEqual(self.messages[-1], "Error: Program not found on disk or PATH")
+
+		denied = OSError("denied")
+		denied.winerror = ex.ERROR_ACCESS_DENIED
+		with (
+			patch.object(ex.os.path, "exists", return_value=True),
+			patch.object(ex.os, "startfile", side_effect=denied, create=True),
+		):
+			self.assertFalse(ex.executeInstantAction({"type": "Files", "path": r"C:\secret.txt"}))
+		self.assertIn("access denied", self.messages[-1])
+
+		noAssoc = OSError("no assoc")
+		noAssoc.winerror = ex.ERROR_NO_ASSOCIATION
+		with (
+			patch.object(ex.os.path, "exists", return_value=True),
+			patch.object(ex.os, "startfile", side_effect=noAssoc, create=True),
+		):
+			self.assertFalse(ex.executeInstantAction({"type": "Files", "path": r"C:\unknown.xyz"}))
+		self.assertIn("no application is associated", self.messages[-1])
 
 	def test_a_keystroke_that_would_read_as_a_comment_is_invalid(self):
 		with patch.object(ex.keyboard, "parse_hotkey"):
@@ -659,7 +890,7 @@ class ExecutionTests(unittest.TestCase):
 		tree = ast.parse(
 			(ROOT / "addon/globalPlugins/core/keyboard/_winkeyboard.py").read_text(encoding="utf-8")
 		)
-		wanted = {"EXTENDED_VKS", "_with_extended_flag", "_send_event"}
+		wanted = {"EXTENDED_VKS", "_with_extended_flag", "_code_to_events", "_send_event"}
 		nodes = [
 			n
 			for n in tree.body
@@ -670,7 +901,7 @@ class ExecutionTests(unittest.TestCase):
 		env = {
 			"KEYEVENTF_EXTENDEDKEY": 1,
 			"scan_code_to_vk": {79: 0x23, 30: 0x41, 42: 0xA0},
-			"user32": types.SimpleNamespace(keybd_event=lambda *args: sent.append(args)),
+			"_send_inputs": lambda events: sent.extend(events),
 		}
 		exec(compile(ast.Module(body=nodes, type_ignores=[]), "<extended-test>", "exec"), env)
 		for code in (42, 79, 30):
@@ -679,7 +910,7 @@ class ExecutionTests(unittest.TestCase):
 		env["_send_event"](-0x25, 0)
 		self.assertEqual(
 			sent,
-			[(0xA0, 42, 0, 0), (0x23, 79, 1, 0), (0x41, 30, 0, 0), (0x23, 79, 3, 0), (0x25, 0, 1, 0)],
+			[(0xA0, 42, 0), (0x23, 79, 1), (0x41, 30, 0), (0x23, 79, 3), (0x25, 0, 1)],
 		)
 
 	@unittest.skipUnless(os.name == "nt", "Windows cmd quoting test")
