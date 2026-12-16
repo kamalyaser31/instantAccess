@@ -202,7 +202,7 @@ To add a second program to an item, go to that program and press `NVDA+Shift+E` 
 ### Action types
 
 *   **Website:** Opens an address in your default browser. It also opens other kinds of address, such as `ms-settings:bluetooth` for a page of Windows Settings, or `mailto:name@example.com`.
-*   **Program:** Starts a program. You can give a full path, a name Windows already knows such as `notepad` or `cmd`, a Start Menu shortcut (`.lnk`), or a Windows shell target such as `shell:AppsFolder\...` (for Microsoft Store apps), `ms-settings:sound`, or `tel:12345`. Press **Select program…** to pick from running and installed programs. You can also add **Arguments**, and tick **Run as administrator** (desktop programs only; virtual shell and Store app targets cannot run as administrator). Batch files (`.bat` and `.cmd`) work here too.
+*   **Program:** Starts a program. You can give a full path, a name Windows already knows such as `notepad` or `cmd`, a Start Menu shortcut (`.lnk`), or a Windows shell target such as `shell:AppsFolder\...` (for Microsoft Store apps), `ms-settings:sound`, or `tel:12345`. Press **Select program…** to pick from running and installed programs, including Microsoft Store apps, which keep working after the app is updated. You can also add **Arguments**, and tick **Run as administrator** (desktop programs only; virtual shell and Store app targets cannot run as administrator). Batch files (`.bat` and `.cmd`) work here too.
 *   **Folder:** Opens a folder in File Explorer.
 *   **File:** Opens a file in its default program.
 *   **NVDA command:** Runs an NVDA command. Press **Select command** to choose one from a list you can filter.
@@ -236,7 +236,7 @@ Good to know:
 
 *   If an item needs selected text, a selected file or an open folder and there is none, it stops before doing anything and tells you why.
 *   If a File Explorer window has several tabs, the file or folder may come from a tab other than the one you see.
-*   `{clipboard}`, `{selection}`, `{file}` and `{folder}` can't be used in the arguments of `.bat` and `.cmd` files, because the text could run as commands.
+*   `{clipboard}`, `{selection}`, `{file}` and `{folder}` can't be used in the arguments of `.bat` and `.cmd` files, or of a shortcut to one, because the text could run as commands.
 *   To type a brace, double it: `{{` gives `{` and `}}` gives `}`.
 *   If you made items with an older version, check any text that contains braces. Words such as `{date}` are now replaced, and `{{` now gives `{`.
 

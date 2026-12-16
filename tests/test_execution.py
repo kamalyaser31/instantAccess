@@ -526,6 +526,14 @@ class ExecutionTests(unittest.TestCase):
 		with patch.object(ex.wx, "CallAfter"):
 			self.assertEqual(ex._captureContextOnMainThread(cancelEvent), {})
 
+	def test_a_shortcut_to_a_batch_file_also_refuses_variables(self):
+		import auditcore.placeholders as ph
+
+		cases = (("C:\\tools\\run.BAT", True), ("C:\\tools\\run.exe", False), ("", False), (None, True))
+		for target, isBatch in cases:
+			with self.subTest(target=target), patch.object(ph, "readShortcutTarget", return_value=target):
+				self.assertEqual(ph._isBatchFile("C:\\menu\\run.lnk"), isBatch)
+
 	def test_a_batch_file_found_on_the_path_also_refuses_variables(self):
 		import auditcore.placeholders as ph
 
