@@ -276,19 +276,21 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		if self.instantMode:
 			self.deactivateInstantMode(speak=False)
 
-	def _rejectLayerKey(self, message):
-		self._keepLayerOpen = True
+	def _rejectLayerKey(self, message, gesture):
+		# Alt+Tab, Windows and NVDA shortcuts show the user has moved on; an open layer would swallow them all.
+		modifiers = {name.lower() for name in getattr(gesture, "modifierNames", None) or ()}
+		self._keepLayerOpen = not modifiers & {"alt", "windows", "nvda"}
 		self.queueTone(250, 50)
 		if not self.isAdvancedVerbosity():
 			ui.message(message)
 
 	def script_invalidKey(self, gesture):
 		# Translators: Announced when a key with no item is pressed in instant Access mode.
-		self._rejectLayerKey(_("This gesture has no command assigned."))
+		self._rejectLayerKey(_("This gesture has no command assigned."), gesture)
 
-	def _announceUnavailableItem(self):
+	def _announceUnavailableItem(self, gesture):
 		# Translators: Announced when a shortcut belongs only to another application.
-		self._rejectLayerKey(_("No item is available for this shortcut in this application."))
+		self._rejectLayerKey(_("No item is available for this shortcut in this application."), gesture)
 
 	@scriptHandler.script(
 		category=CATEGORY_LABEL,
@@ -325,7 +327,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			# The key belongs to an item for another app; let it browse here if it is a browse key.
 			if not self._runBrowseFallback(identifiers, gesture):
 				if candidateItems:
-					self._announceUnavailableItem()
+					self._announceUnavailableItem(gesture)
 				else:
 					self.script_invalidKey(gesture)
 			return
@@ -369,7 +371,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 	def script_browseActivate(self, gesture):
 		if self.browseIndex < 0 or not self.browseItems:
 			# Translators: Announced when Enter is pressed in browse mode before selecting an item.
-			self._rejectLayerKey(_("No item selected."))
+			self._rejectLayerKey(_("No item selected."), gesture)
 			return
 		item = self.browseItems[self.browseIndex]
 		self.finishInstantLayer()

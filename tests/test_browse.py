@@ -248,6 +248,20 @@ class BrowseLayerTests(unittest.TestCase):
 		self.assertEqual(self.messages[-1], "No item is available for this shortcut in this application.")
 		instance.executionQueue.submit.assert_not_called()
 
+	def test_unassigned_system_and_nvda_shortcuts_close_the_layer(self):
+		cases = (("alt", False), ("windows", False), ("NVDA", False), ("shift", True), ("control", True))
+		for modifier, staysOpen in cases:
+			with self.subTest(modifier=modifier):
+				instance = self.makePlugin([storedItem("One", "kb:1")])
+				gesture = types.SimpleNamespace(
+					identifiers=[f"kb:{modifier}+q"],
+					normalizedIdentifiers=[f"kb:{modifier.lower()}+q"],
+					modifierNames=[modifier],
+				)
+				with patch.object(globalPluginHandler.GlobalPlugin, "getScript", lambda self, g: None):
+					instance.getScript(gesture)(gesture)
+				self.assertEqual(instance.instantMode, staysOpen)
+
 	def test_layer_closes_before_item_is_queued(self):
 		instance = self.makePlugin([storedItem("One", "kb:1")])
 		layerStatesDuringSubmit = []
@@ -289,6 +303,23 @@ class BrowseLayerTests(unittest.TestCase):
 			script(arabicGesture)
 		instance.executionQueue.submit.assert_called_once()
 		self.assertEqual(instance.executionQueue.submit.call_args.args[0]["name"], "Semicolon")
+
+	def test_latin_layouts_keep_their_own_punctuation_names(self):
+		import auditcore.gestures as gestures
+
+		# (virtual key, NVDA's name for it under the layout, name to store)
+		cases = (
+			(0xC0, "ö", "ö"), (0xBB, "plus", "plus"), (0xBF, "#", "#"),
+			(0xDC, "ZIRKUMFLEX", "\\"), (0xC0, "ذ", "`"), (0xBE, "ز", "."), (0xBA, "", ";"),
+		)
+		for vkCode, layoutName, expected in cases:
+			with self.subTest(layoutName=layoutName):
+				with patch.object(gestures, "_layoutKeyName", return_value=layoutName):
+					self.assertEqual(gestures.keyNameFromVirtualKey(vkCode), expected)
+				pressed = types.SimpleNamespace(vkCode=vkCode, mainKeyName=layoutName, modifierNames=[])
+				self.assertEqual(
+					gestures.physicalGestureIdentifier(pressed), gestures.gestureKey("kb:" + expected)
+				)
 
 	def test_validate_gesture_name_is_layout_independent(self):
 		import auditcore.gestures as gestures

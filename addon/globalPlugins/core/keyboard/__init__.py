@@ -9,7 +9,7 @@ changes: `write` accepts `cancel_event`, and `send` releases the keys it pressed
 """
 
 import collections as _collections
-from contextlib import contextmanager as _contextmanager
+from contextlib import contextmanager as _contextmanager, nullcontext as _nullcontext
 import re as _re
 import time as _time
 
@@ -155,7 +155,7 @@ def parse_hotkey(hotkey):
 	return tuple(steps)
 
 
-def send(hotkey, do_press=True, do_release=True):
+def send(hotkey, do_press=True, do_release=True, through_nvda=False):
 	"""
 	Sends OS events that perform the given *hotkey* hotkey.
 
@@ -163,13 +163,15 @@ def send(hotkey, do_press=True, do_release=True):
 	(e.g. 'space') or multi-key, multi-step hotkey (e.g. 'alt+F4, enter').
 	- `do_press` if true then press events are sent. Defaults to True.
 	- `do_release` if true then release events are sent. Defaults to True.
+	- `through_nvda` if true then NVDA handles the keys as if the user pressed them, so
+	browse mode keys work and caret movement is spoken. Defaults to False.
 
 	Keys are released in the opposite order they were pressed. If sending fails,
 	every key pressed so far is released before the error is raised.
 	"""
 	parsed = parse_hotkey(hotkey)
 	send_step = getattr(_os_keyboard, "send_step", None)
-	with _ignore_nvda_injection():
+	with _nullcontext() if through_nvda else _ignore_nvda_injection():
 		if callable(send_step):
 			for step in parsed:
 				send_step([keys[0] for keys in step], do_press=do_press, do_release=do_release)
