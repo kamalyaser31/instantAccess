@@ -24,7 +24,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **No unexpected shortcuts while text is inserted**: Text that the add-on types or pastes can no longer run an item or open the browser.
 - **Ctrl no longer stays pressed after pasting**.
 - **Arabic and English keyboards**: Shortcuts on letters and punctuation keys work the same with both. Keyboards with Latin letters, such as German, keep their own key names.
-- **Windows key while recording**: On NVDA 2025.1 and later, the Start menu no longer opens while you set a shortcut or record keys, and combinations such as `Win+E` are recorded.
+- **Recording keys**: On NVDA 2025.1 and later, you hear each key as you record it, a held key is recorded once, modifiers keep the order you pressed them, and right Ctrl, Shift, Alt and Windows are recorded as such. The Start menu no longer opens, and keypad keys are recorded.
+- **Keystrokes under the Arabic keyboard**: Letters such as `m` or `f` no longer open the browser or the calculator or change the volume.
+- **Your own toggle key**: If you change `NVDA+E` or `NVDA+Shift+E` in **Input gestures**, the old key is free for your items.
+- **Program list filter**: Typing in the filter now finds programs by name.
 - **Keystrokes**: Right Ctrl and Right Alt are now sent as themselves, not as other keys, and keypad keys such as `numpad1` and `num 1` press the keypad key, not the number row. Keypad keys can now be recorded, and a shortcut taken from a keypad key gets the same name NVDA uses. Thanks to Cary Rowen.
 - **Website addresses**: An address with a port, such as `localhost:8080`, now opens. Before, it was not treated as a website address.
 - **Settings files**: A settings file saved by an editor that adds a hidden mark (BOM) at its start now loads and imports. Before, it was treated as damaged.

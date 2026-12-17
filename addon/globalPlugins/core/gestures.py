@@ -140,8 +140,9 @@ def getAddonGestures(scriptDescription, fallback):
 	try:
 		categoryMap = inputCore.manager.getAllGestureMappings().get(CATEGORY_LABEL, {})
 		scriptInfo = categoryMap.get(scriptDescription)
-		if scriptInfo and getattr(scriptInfo, "gestures", None):
-			return list(scriptInfo.gestures)
+		if scriptInfo is not None:
+			# An empty list means the user removed every gesture in Input Gestures.
+			return list(getattr(scriptInfo, "gestures", None) or ())
 	except Exception as e:
 		log.warning("instantAccess: Error retrieving gestures for '%s': %s", scriptDescription, e)
 	return list(fallback)

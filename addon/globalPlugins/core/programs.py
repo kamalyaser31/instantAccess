@@ -345,9 +345,14 @@ def listAvailablePrograms(includeShortcuts=True, requireTarget=False):
 
 
 def matchesProgramQuery(entry, query):
-	"""Return True when every space-separated word in *query* matches name, appName, or target."""
+	"""Return True when every word of *query* is in the name or app name.
+
+	Paths are searched only for words that look like part of one, because a single letter
+	is found in nearly every path.
+	"""
 	words = (query or "").strip().lower().split()
 	if not words:
 		return True
-	haystack = f"{entry.name} {entry.appName} {entry.target}".lower()
-	return all(word in haystack for word in words)
+	names = f"{entry.name} {entry.appName}".lower()
+	target = entry.target.lower()
+	return all(word in names or (any(c in word for c in "\\:.") and word in target) for word in words)

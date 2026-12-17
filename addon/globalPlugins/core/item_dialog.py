@@ -153,6 +153,13 @@ _RAW_MODIFIER_VKS = {
 	0x10: "shift", 0xA0: "shift", 0xA1: "shift",
 }
 _VK_ESCAPE = 0x1B
+# Keystroke names the recorder gives each modifier; left keys keep the plain name.
+_RECORDED_MODIFIER_NAMES = {
+	0x10: "shift", 0xA0: "shift", 0xA1: "right shift",
+	0x11: "ctrl", 0xA2: "ctrl", 0xA3: "right ctrl",
+	0x12: "alt", 0xA4: "alt", 0xA5: "right alt",
+	0x5B: "windows", 0x5C: "right windows",
+}
 _WIN_VKS = (0x5B, 0x5C)
 
 
@@ -309,6 +316,7 @@ class KeystrokeRecordDialog(_WinKeyCaptureMixin, wx.Dialog):
 		self.lines = []
 		# A modifier pressed alone; whether it was alone is known only at the next key.
 		self._pendingModifier = ""
+		self._resetRecording()
 		mainSizer = wx.BoxSizer(wx.VERTICAL)
 		# Translators: Instruction in the dialog that records keys for a keystrokes action.
 		label = wx.StaticText(self, wx.ID_ANY, _("Press the keys to record. Escape finishes."))
@@ -317,6 +325,69 @@ class KeystrokeRecordDialog(_WinKeyCaptureMixin, wx.Dialog):
 		self.Bind(wx.EVT_CHAR_HOOK, self.onKeyDown)
 		self._initWinKeyCapture()
 		self.CentreOnScreen()
+
+	def _resetRecording(self):
+		# Modifiers held now, in the order they were pressed.
+		self._heldModifierVks = []
+		# Modifiers of the current chord, kept until they are all released.
+		self._chordModifiers = []
+		self._chordHasKey = False
+		self._heldKeyVks = set()
+
+	def _onDialogActivate(self, event):
+		with self._hookLock:
+			self._resetRecording()
+		super()._onDialogActivate(event)
+
+	def _onRawKeyDecision(self, vkCode=0, extended=False, pressed=True, injected=False, **_unused):
+		"""Record every key from NVDA's raw key events and keep it from NVDA and the system.
+
+		Raw events give each key's press and release, so a modifier pressed alone is recorded
+		when it is released, held keys repeat nothing, and right-hand modifiers keep their side.
+		"""
+		if injected:
+			return True
+		with self._hookLock:
+			if self._closed or not self._isActive:
+				return True
+			modifierName = _RECORDED_MODIFIER_NAMES.get(vkCode)
+			if modifierName:
+				if pressed and vkCode not in self._heldModifierVks:
+					if not self._heldModifierVks:
+						self._chordModifiers = []
+						self._chordHasKey = False
+					self._heldModifierVks.append(vkCode)
+					if modifierName not in self._chordModifiers:
+						self._chordModifiers.append(modifierName)
+				elif not pressed and vkCode in self._heldModifierVks:
+					self._heldModifierVks.remove(vkCode)
+					if not self._heldModifierVks and not self._chordHasKey:
+						wx.CallAfter(self._recordAndSpeak, "+".join(self._chordModifiers))
+				return False
+			if not pressed:
+				self._heldKeyVks.discard(vkCode)
+				return False
+			if vkCode in self._heldKeyVks:
+				# A held key repeats; it was recorded once when pressed.
+				return False
+			self._heldKeyVks.add(vkCode)
+			if vkCode == _VK_ESCAPE and not self._heldModifierVks:
+				wx.CallAfter(self._finishRecording)
+				return False
+			self._chordHasKey = True
+			mainKey = keyNameFromVirtualKey(vkCode, extended)
+			modifiers = [_RECORDED_MODIFIER_NAMES[vk] for vk in self._heldModifierVks]
+			keystroke = "+".join(modifiers + [gestureToKeystroke(mainKey)]) if mainKey else ""
+			wx.CallAfter(self._recordAndSpeak, keystroke)
+			return False
+
+	def _recordAndSpeak(self, keystroke):
+		if not self._closed:
+			ui.message(self._record(keystroke))
+
+	def _finishRecording(self):
+		if not self._closed:
+			self.EndModal(wx.ID_OK if self.lines else wx.ID_CANCEL)
 
 	def _recordFromRawHook(self, keystroke, activeMods):
 		if self._closed:
@@ -374,7 +445,7 @@ class KeystrokeRecordDialog(_WinKeyCaptureMixin, wx.Dialog):
 			ui.message(", ".join(spoken))
 
 	def _record(self, keystroke):
-		if not isValidKeystroke(keystroke):
+		if not keystroke or not isValidKeystroke(keystroke):
 			# Translators: Error shown when a captured key cannot be sent by a keystrokes action.
 			return _("Invalid shortcut key.")
 		return addRecordedKeystroke(self.lines, keystroke)

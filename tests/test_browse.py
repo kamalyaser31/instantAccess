@@ -321,6 +321,19 @@ class BrowseLayerTests(unittest.TestCase):
 					gestures.physicalGestureIdentifier(pressed), gestures.gestureKey("kb:" + expected)
 				)
 
+	def test_removed_addon_gestures_are_not_brought_back(self):
+		import auditcore.gestures as gestures
+
+		for scriptInfo, expected in (
+			(types.SimpleNamespace(gestures=["kb:nvda+a"]), ["kb:nvda+a"]),
+			(types.SimpleNamespace(gestures=[]), []),
+			(None, ["kb:NVDA+e"]),
+		):
+			with self.subTest(expected=expected):
+				mappings = {gestures.CATEGORY_LABEL: {"Toggle": scriptInfo}} if scriptInfo else {}
+				with patch.object(gestures.inputCore.manager, "getAllGestureMappings", return_value=mappings):
+					self.assertEqual(gestures.getAddonGestures("Toggle", ["kb:NVDA+e"]), expected)
+
 	def test_validate_gesture_name_is_layout_independent(self):
 		import auditcore.gestures as gestures
 

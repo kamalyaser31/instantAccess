@@ -202,55 +202,67 @@ class DialogTests(unittest.TestCase):
 			d._winComboUsed = False
 			d._heldModVks = set()
 			d._heldWinKeys = set()
+			d._resetRecording()
+			d.EndModal = Mock(side_effect=lambda code: d._unregisterRawKeyHook())
 			return d
 
 		queued = []
+		spoken = []
+		originalKeyName = dialogs.keyNameFromVirtualKey
+
+		def nameWithEscape(vkCode, isExtended=False):
+			return "escape" if vkCode == 0x1B else originalKeyName(vkCode, isExtended)
 		with (
 			patch.object(dialogs.inputCore, "decide_handleRawKey", decider, create=True),
 			patch.object(wx, "CallAfter", side_effect=lambda fn, *a: queued.append((fn, a))),
 			patch.object(dialogs, "isValidKeystroke", return_value=True),
+			patch.object(dialogs.ui, "message", side_effect=spoken.append),
+			# NVDA names Escape from vkCodes, which these tests do not load.
+			patch.object(dialogs, "keyNameFromVirtualKey", side_effect=nameWithEscape),
 		):
 			dialog = makeRecorder()
 			dialog._registerRawKeyHook()
 			self.assertEqual(len(registered), 1)
 
-			# Ctrl+Win+E (with auto-repeat on E) must clear pending Ctrl (no ghost 'control') and record once.
-			dialog._pendingModifier = "control"
-			self.assertTrue(dialog._onRawKeyDecision(vkCode=0xA2, pressed=True))
-			self.assertFalse(dialog._onRawKeyDecision(vkCode=0x5B, extended=True, pressed=True))
-			self.assertFalse(dialog._onRawKeyDecision(vkCode=0x45, extended=False, pressed=True))
-			self.assertFalse(dialog._onRawKeyDecision(vkCode=0x45, extended=False, pressed=True))
-			self.assertFalse(dialog._onRawKeyDecision(vkCode=0x45, extended=False, pressed=False))
-			self.assertFalse(dialog._onRawKeyDecision(vkCode=0x5B, extended=True, pressed=False))
-			self.assertTrue(dialog._onRawKeyDecision(vkCode=0xA2, pressed=False))
-			for fn, args in queued:
-				fn(*args)
-			queued.clear()
-			self.assertEqual(dialog.lines, ["control+windows+e"])
-			self.assertEqual(dialog._pendingModifier, "")
+			def keys(*events):
+				"""Feed (virtual key, pressed) pairs; every key is kept from NVDA and the system."""
+				for vkCode, pressed in events:
+					extended = vkCode in (0xA3, 0xA5, 0x5B, 0x5C)
+					self.assertFalse(dialog._onRawKeyDecision(vkCode=vkCode, extended=extended, pressed=pressed))
+				for fn, args in queued:
+					fn(*args)
+				queued.clear()
 
-			# Standalone Ctrl tapped earlier, then Win+D -> exact order ['control', 'windows+d'].
-			dialog.lines.clear()
-			dialog._pendingModifier = "control"
-			self.assertFalse(dialog._onRawKeyDecision(vkCode=0x5B, extended=True, pressed=True))
-			self.assertFalse(dialog._onRawKeyDecision(vkCode=0x44, extended=False, pressed=True))
-			self.assertFalse(dialog._onRawKeyDecision(vkCode=0x44, extended=False, pressed=False))
-			self.assertFalse(dialog._onRawKeyDecision(vkCode=0x5B, extended=True, pressed=False))
-			for fn, args in queued:
-				fn(*args)
-			queued.clear()
-			self.assertEqual(dialog.lines, ["control", "windows+d"])
+			cases = (
+				# Modifiers in the order pressed, and a held E repeats nothing.
+				(((0xA2, 1), (0x5B, 1), (0x45, 1), (0x45, 1), (0x45, 0), (0x5B, 0), (0xA2, 0)), ["ctrl+windows+e"]),
+				(((0xA2, 1), (0xA2, 1), (0xA2, 0)), ["ctrl"]),
+				(((0xA3, 1), (0xA3, 0)), ["right ctrl"]),
+				(((0xA2, 1), (0xA1, 1), (0xA1, 0), (0xA2, 0)), ["ctrl+right shift"]),
+				(((0xA0, 1), (0x32, 1), (0x32, 0), (0xA0, 0)), ["shift+2"]),
+				(((0x45, 1), (0x45, 0), (0x45, 1), (0x45, 0)), ["e 2"]),
+				(((0x5B, 1), (0x5B, 0)), ["windows"]),
+			)
+			for events, expected in cases:
+				with self.subTest(expected=expected):
+					dialog.lines.clear()
+					spoken.clear()
+					keys(*[(vk, bool(pressed)) for vk, pressed in events])
+					self.assertEqual(dialog.lines, expected)
+					self.assertEqual(spoken[-1], expected[-1])
 
-			# Stuck _winPressed must never swallow Escape.
-			self.assertFalse(dialog._onRawKeyDecision(vkCode=0x5B, extended=True, pressed=True))
-			self.assertTrue(dialog._onRawKeyDecision(vkCode=0x1B, pressed=True))
-			self.assertFalse(dialog._winPressed)
-
-			# Losing activation stops blocking Win globally.
+			# Injected keys and keys while another window is active pass through.
+			self.assertTrue(dialog._onRawKeyDecision(vkCode=0x45, pressed=True, injected=True))
 			dialog._onDialogActivate(Mock(GetActive=Mock(return_value=False)))
 			self.assertTrue(dialog._onRawKeyDecision(vkCode=0x5B, extended=True, pressed=True))
+			dialog._onDialogActivate(Mock(GetActive=Mock(return_value=True)))
 
-			dialog.EndModal(wx.ID_OK)
+			# Ctrl+Escape is recorded; Escape alone finishes and closes the hook.
+			dialog.lines.clear()
+			keys((0xA2, True), (0x1B, True), (0x1B, False), (0xA2, False))
+			self.assertEqual(dialog.lines, ["ctrl+escape"])
+			keys((0x1B, True))
+			dialog.EndModal.assert_called_once_with(wx.ID_OK)
 			self.assertEqual(registered, [])
 
 			# ShortcutCaptureDialog also captures Win+E via raw hook and closes cleanly.
@@ -374,6 +386,12 @@ class DialogTests(unittest.TestCase):
 			running = programs.ProgramEntry("My notes", "notepad", storeTarget, "running")
 			with patch.object(programs, "listRunningPrograms", return_value=[running]):
 				self.assertEqual(programs.listAvailablePrograms(), [running])
+
+		# The filter looks at names; a path is searched only for words that look like one.
+		chrome = programs.ProgramEntry("Google Chrome", "chrome", r"C:\Program Files\Google\chrome.exe", "installed")
+		for query, found in (("chr", True), ("go chr", True), ("program", False), ("google\\", True)):
+			with self.subTest(query=query):
+				self.assertEqual(programs.matchesProgramQuery(chrome, query), found)
 
 		# formatProgramEntry avoids repeating identical running names.
 		same = programs.ProgramEntry("notepad", "notepad", r"C:\Windows\notepad.exe", "running")

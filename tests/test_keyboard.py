@@ -9,6 +9,10 @@ from nvda_stubs import ROOT, dialogs, ex
 from auditcore import gestures
 
 
+# US scan codes of the keys these tests press, as MapVirtualKey gives them.
+US_SCAN_CODES = {0x41: 0x1E, 0x46: 0x21, 0x4D: 0x32, 0x56: 0x2F, 0x31: 0x02, 0xBC: 0x33, 0xBF: 0x35}
+
+
 class KeyboardTests(unittest.TestCase):
 	@classmethod
 	def setUpClass(cls):
@@ -54,10 +58,41 @@ class KeyboardTests(unittest.TestCase):
 			patch.dict(self.backend.scan_code_to_vk, {0x1E: 0x99}, clear=True),
 			patch.object(self.backend, "SendInput", side_effect=fake_send_input),
 			patch.object(self.backend, "GetAsyncKeyState", return_value=0),
+			patch.object(self.backend, "MapVirtualKey", side_effect=lambda vk, kind: US_SCAN_CODES.get(vk, 0)),
+			patch.object(self.backend, "ToUnicode", side_effect=self.typeLetter("a")),
 			patch.object(ex, "keyboard", self.keyboard),
 		):
 			patcher.start()
 			self.addCleanup(patcher.stop)
+
+	@staticmethod
+	def typeLetter(letter):
+		"""ToUnicode as the layout answers it for the A key: "a" on Latin layouts, "ش" on Arabic."""
+
+		def toUnicode(vk, scan, state, buffer, size, flags):
+			buffer.value = letter
+			return 1
+
+		return toUnicode
+
+	def test_letters_digits_and_punctuation_keep_their_keys_on_every_layout(self):
+		# Under the Arabic layout Windows named these media and browser keys after letters.
+		media = {
+			"m": [(0, (0x32, 0xAC, 1, ()))],
+			"f": [(0, (0x21, 0xB7, 1, ()))],
+			",": [(0, (0x0C, 0xDB, 0, ()))],
+			"é": [(0, (0x32, 0xAC, 1, ()))],
+			"browser start and home": [(0, (0x32, 0xAC, 1, ()))],
+		}
+		with (
+			patch.dict(self.backend.from_name, media),
+			patch.object(self.backend, "ToUnicode", side_effect=self.typeLetter("ش")),
+		):
+			self.assertKey("m", 0x4D, 0x32, 0)
+			self.assertKey("f", 0x46, 0x21, 0)
+			self.assertKey("comma", 0xBC, 0x33, 0)
+			self.assertFalse(ex.isValidKeystroke("é"))
+			self.assertKey("browser start and home", 0xAC, 0x32, 1)
 
 	def assertKey(self, name, vk, scan, extended):
 		self.sent.clear()

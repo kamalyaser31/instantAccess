@@ -47,7 +47,8 @@ TEXT_SNIPPET_ACTION_LABELS = [_("Paste"), _("Type the text"), _("Copy")]
 
 TEXT_SNIPPET_ACTION_TO_LABEL = dict(zip(TEXT_SNIPPET_ACTION_VALUES, TEXT_SNIPPET_ACTION_LABELS))
 
-RESERVED_GESTURES = {"kb:escape", "kb:nvda+e", "kb:nvda+shift+e"}
+# Escape leaves the layer; the add-on's own commands are reserved by their current gestures.
+RESERVED_GESTURES = {"kb:escape"}
 
 # Translators: Category name for the instant Access add-on.
 CATEGORY_LABEL = _("instant Access")

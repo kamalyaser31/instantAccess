@@ -25,7 +25,8 @@ addon_info = AddonInfo(
   - New text snippets paste by default. Your existing snippets don't change.
   - A key with no item no longer closes the mode, so you can press another one. Escape closes it.
   - If something can't be opened, you hear the reason.
-  - Fixed: Inserted text no longer triggers shortcuts, Ctrl no longer stays pressed after pasting, shortcuts work the same on Arabic and English keyboards, and right Ctrl, right Alt and number pad keys are sent correctly.
+  - Fixed: Inserted text no longer triggers shortcuts, Ctrl no longer stays pressed after pasting, shortcuts work the same on Arabic and English keyboards, right Ctrl, right Alt and number pad keys are sent correctly, and letters such as m no longer open the browser under the Arabic keyboard.
+  - Recording keys speaks each key as you press it and keeps right Ctrl, Shift, Alt and Windows.
 - Version 2026.7:
   - Find and run items: The list that F1 or H opens, with browsing turned on, now has a filter. Press Enter to run the selected item.
   - Stop a running item: Press NVDA+E while an item or a test is running.

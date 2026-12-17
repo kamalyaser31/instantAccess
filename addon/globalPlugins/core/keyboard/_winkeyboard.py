@@ -472,13 +472,45 @@ NAMED_KEYS.update(
 )
 
 
+# Browser, media and launch keys. Under some layouts Windows gives them the names of letter
+# keys, so "m" could press Browser Home; they are pressed only by their own names.
+LAUNCH_VKS = frozenset(range(0xA6, 0xB8))
+
+# Keys of the US layout that the recorder names under layouts without Latin letters.
+US_PUNCTUATION_VKS = {
+	";": 0xBA, "=": 0xBB, ",": 0xBC, "comma": 0xBC, "-": 0xBD, ".": 0xBE, "/": 0xBF,
+	"`": 0xC0, "[": 0xDB, "\\": 0xDC, "]": 0xDD, "'": 0xDE,
+}
+
+
+def _fixed_key(vk):
+	return (MapVirtualKey(vk, MAPVK_VK_TO_VSC) & 0xFF, vk, False)
+
+
+def _layout_has_latin_letters():
+	keyboard_state[0x10] = 0
+	count = ToUnicode(0x41, MapVirtualKey(0x41, MAPVK_VK_TO_VSC), keyboard_state, unicode_buffer, len(unicode_buffer), 0)
+	return count == 1 and unicode_buffer.value[:1].lower() == "a"
+
+
 def map_name(name):
 	if name in NAMED_KEYS:
 		yield NAMED_KEYS[name], ()
 		return
+	if len(name) == 1 and name.isascii() and name.isalnum():
+		# Windows gives every letter and digit the same virtual key on every layout.
+		yield _fixed_key(ord(name.upper())), ()
+		return
 	_setup_name_tables()
 
-	entries = from_name.get(name)
+	entries = [
+		entry
+		for entry in from_name.get(name, ())
+		if entry[1][1] not in LAUNCH_VKS or name == official_virtual_keys.get(entry[1][1], ("",))[0]
+	]
+	if name in US_PUNCTUATION_VKS and not _layout_has_latin_letters():
+		yield _fixed_key(US_PUNCTUATION_VKS[name]), ()
+		return
 	if not entries:
 		raise ValueError("Key name {} is not mapped to any known key.".format(repr(name)))
 	for i, entry in entries:

@@ -30,6 +30,13 @@ CHAT_SHIFT_ENTER_APPS = frozenset(
 		"skype",
 		"viber",
 		"element",
+		# In browsers Enter sends messages in web chats, and Shift+Enter adds a line in other fields.
+		"chrome",
+		"msedge",
+		"firefox",
+		"brave",
+		"opera",
+		"vivaldi",
 	}
 )
 # IAccessible2 state that Chromium and Firefox set on one-line fields.
@@ -367,6 +374,8 @@ def formatSnippetForTarget(text, context=None, textAction="paste"):
 		# Each line break is sent as one key press; pasted text keeps its own line breaks.
 		text = normalized
 	appName = (context.get("appName", "") or "").strip().lower()
+	if textAction == "type" and "\n" in text:
+		log.debug("instantAccess: typing line breaks in %r, single-line=%s", appName, bool(context.get("isSingleLine")))
 	return text, ("shift+enter" if textAction == "type" and appName in CHAT_SHIFT_ENTER_APPS else "\n")
 
 
