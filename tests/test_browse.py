@@ -396,8 +396,7 @@ class BrowseLayerTests(unittest.TestCase):
 					self.assertFalse(gestures.migrateUserGestures(cls, {toggle: ["kb:NVDA+e"]}))
 
 		# NVDA blocks a removed gesture for the whole plugin; an item in the open layer still gets it.
-		instance = self.makePlugin([{"name": "x", "gestures": ["kb:nvda+e"], "actions": [], "enabled": True}])
-		instance.gestureToItems = {e: [{"name": "x"}]}
+		instance = self.makePlugin([storedItem("x", "kb:nvda+e")])
 		gesture = types.SimpleNamespace(normalizedIdentifiers=[e], script=None)
 		for removed, layerOpen, expected in ((True, True, True), (False, True, False), (True, False, False)):
 			with self.subTest(removed=removed, layerOpen=layerOpen):
@@ -414,7 +413,7 @@ class BrowseLayerTests(unittest.TestCase):
 
 		descriptions = {"toggleInstantMode": TOGGLE_DESCRIPTION, "reportCurrentAppName": REPORT_APP_NAME_DESCRIPTION}
 		defaults = {"kb:e+nvda": "toggleInstantMode", "kb:e+nvda+shift": "reportCurrentAppName"}
-		instance = self.makePlugin([{"name": "x", "gestures": ["kb:g"], "actions": [], "enabled": True}])
+		instance = self.makePlugin([storedItem("x", "kb:g")])
 		del instance._getGesturesForScript
 		instance.bindGestures = lambda bound: self.bound.update(
 			{normalizeGestureIdentifier(gesture): script for gesture, script in bound.items()}
@@ -439,6 +438,7 @@ class BrowseLayerTests(unittest.TestCase):
 					instance.deactivateInstantMode(speak=False)
 					for _cycle in range(2):
 						instance.activateInstantMode(speak=False)
+						self.assertTrue(instance.instantMode)
 						for gesture, script in userEntries.items():
 							if script:
 								self.assertEqual(self.bound.get(gesture), script)
