@@ -55,6 +55,11 @@ LAYER_RESUME_DELAY_MS = 50
 # The key code Windows gives typed text; the character is in the scan code.
 VK_PACKET = 0xE7
 
+DEFAULT_SCRIPT_GESTURES = {
+	"toggleInstantMode": ADDON_SCRIPT_GESTURES[TOGGLE_DESCRIPTION],
+	"reportCurrentAppName": ADDON_SCRIPT_GESTURES[REPORT_APP_NAME_DESCRIPTION],
+}
+
 
 class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 	# Set while an item that presses keys runs with the layer kept open; a new object for each run.
@@ -96,12 +101,8 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		inputCore.decide_executeGesture.register(self._decideExecuteGesture)
 
 	def _migrateUserGestures(self):
-		defaults = {
-			"toggleInstantMode": ADDON_SCRIPT_GESTURES[TOGGLE_DESCRIPTION],
-			"reportCurrentAppName": ADDON_SCRIPT_GESTURES[REPORT_APP_NAME_DESCRIPTION],
-		}
 		try:
-			if migrateUserGestures(GlobalPlugin, defaults):
+			if migrateUserGestures(GlobalPlugin, DEFAULT_SCRIPT_GESTURES):
 				log.info("instantAccess: Cleaned up the add-on's entries in the user gesture map")
 		except Exception:
 			log.exception("instantAccess: Could not clean up the user gesture map")
@@ -322,11 +323,16 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 				ui.message(_("instant Access Off"))
 
 	def _bindOutsideLayer(self):
+		# Only the defaults: NVDA itself applies the user's changes, and a copy of an added
+		# gesture bound here would go on working after the user removes it.
 		self.clearGestureBindings()
-		bindings = {gesture: "toggleInstantMode" for gesture in self.getToggleGestures()}
-		for gesture in self.getReportAppNameGestures():
-			bindings[gesture] = "reportCurrentAppName"
-		self.bindGestures(bindings)
+		self.bindGestures(
+			{
+				gesture: scriptName
+				for scriptName, gestures in DEFAULT_SCRIPT_GESTURES.items()
+				for gesture in gestures
+			}
+		)
 
 	def _resumeLayer(self, suspension):
 		# The layer may have closed, or opened again, while the item was running.

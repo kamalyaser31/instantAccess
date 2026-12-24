@@ -408,6 +408,50 @@ class BrowseLayerTests(unittest.TestCase):
 					self.assertTrue(instance._decideExecuteGesture(gesture))
 				self.assertEqual(gesture.script is not None, expected)
 
+	def test_own_gestures_survive_the_layer_and_follow_input_gestures(self):
+		import auditcore.gestures as gestures
+		from auditcore.constants import REPORT_APP_NAME_DESCRIPTION, TOGGLE_DESCRIPTION
+
+		descriptions = {"toggleInstantMode": TOGGLE_DESCRIPTION, "reportCurrentAppName": REPORT_APP_NAME_DESCRIPTION}
+		defaults = {"kb:e+nvda": "toggleInstantMode", "kb:e+nvda+shift": "reportCurrentAppName"}
+		instance = self.makePlugin([{"name": "x", "gestures": ["kb:g"], "actions": [], "enabled": True}])
+		del instance._getGesturesForScript
+		instance.bindGestures = lambda bound: self.bound.update(
+			{normalizeGestureIdentifier(gesture): script for gesture, script in bound.items()}
+		)
+		userMap = {}
+
+		def getAllGestureMappings():
+			"""As in NVDA: user entries come first, then what is bound on the running plugin."""
+			infos = {name: types.SimpleNamespace(gestures=[]) for name in descriptions}
+			for source in (userMap, {g: s for g, s in self.bound.items() if g not in userMap}):
+				for gesture, script in source.items():
+					if script in infos:
+						infos[script].gestures.append(gesture)
+			return {gestures.CATEGORY_LABEL: {descriptions[name]: info for name, info in infos.items()}}
+
+		with patch.object(gestures.inputCore.manager, "getAllGestureMappings", side_effect=getAllGestureMappings):
+			for userEntries in ({}, {"kb:e+nvda": None, "kb:a+nvda": "toggleInstantMode"}):
+				with self.subTest(userEntries=userEntries):
+					userMap.clear()
+					userMap.update(userEntries)
+					instance.instantMode = True
+					instance.deactivateInstantMode(speak=False)
+					for _cycle in range(2):
+						instance.activateInstantMode(speak=False)
+						for gesture, script in userEntries.items():
+							if script:
+								self.assertEqual(self.bound.get(gesture), script)
+						instance.deactivateInstantMode(speak=False)
+						# NVDA itself applies the user's entries, so only the defaults are bound here.
+						self.assertEqual(self.bound, defaults)
+					expected = [g for g, s in userEntries.items() if s] or ["kb:e+nvda"]
+					self.assertEqual(instance.getToggleGestures(), expected)
+
+			with patch.object(instance.configManager, "getItems", return_value=[]):
+				instance.activateInstantMode(speak=False)
+			self.assertEqual(self.bound, defaults)
+
 	def test_validate_gesture_name_is_layout_independent(self):
 		import auditcore.gestures as gestures
 

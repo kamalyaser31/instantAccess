@@ -25,6 +25,7 @@ Live tests, in this order, in portable NVDA 2026.2:
 
 Second tester report (2026-12-23): recording keys, the program filter, m under the Arabic keyboard, Choose app and file paths passed. Retest the fixes on `fix/2026.8-tester-feedback`:
 
+- [ ] First, with the default keys: open and close the mode twice with NVDA+E, then press NVDA+Shift+E. All of them answer.
 - [ ] Start NVDA with NVDA+A added and NVDA+E removed in Input gestures: NVDA+E does nothing. If it still works, ask for `gestures.ini`.
 - [ ] Then give NVDA+E to an item: NVDA+A, NVDA+E runs it.
 - [ ] Type a three-line text in Telegram: one unsent message with three lines. If it is sent, ask for the Telegram program and version and the debug log line `typing line breaks in`.
