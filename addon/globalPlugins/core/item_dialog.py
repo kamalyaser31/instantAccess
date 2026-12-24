@@ -892,6 +892,8 @@ class InstantAccessItemDialog(wx.Dialog):
 		self.addActionButton = actionsButtons.addButton(self, label=_("&Add"))
 		# Translators: Button that edits the selected action.
 		self.editActionButton = actionsButtons.addButton(self, label=_("&Edit"))
+		# Translators: Button that copies the selected action inside the same item.
+		self.duplicateActionButton = actionsButtons.addButton(self, label=_("Dup&licate"))
 		# Translators: Button that deletes the selected action.
 		self.deleteActionButton = actionsButtons.addButton(self, label=_("&Delete"))
 		# Translators: Button that moves the selected action up.
@@ -969,6 +971,7 @@ class InstantAccessItemDialog(wx.Dialog):
 
 		self.addActionButton.Bind(wx.EVT_BUTTON, self.onAddAction)
 		self.editActionButton.Bind(wx.EVT_BUTTON, self.onEditAction)
+		self.duplicateActionButton.Bind(wx.EVT_BUTTON, self.onDuplicateAction)
 		self.deleteActionButton.Bind(wx.EVT_BUTTON, self.onDeleteAction)
 		self.moveUpActionButton.Bind(wx.EVT_BUTTON, self.onMoveActionUp)
 		self.moveDownActionButton.Bind(wx.EVT_BUTTON, self.onMoveActionDown)
@@ -1093,6 +1096,7 @@ class InstantAccessItemDialog(wx.Dialog):
 		index = self.getSelectedActionIndex()
 		hasSelection = index != -1
 		self.editActionButton.Enable(hasSelection)
+		self.duplicateActionButton.Enable(hasSelection)
 		self.deleteActionButton.Enable(hasSelection)
 		self.moveUpActionButton.Enable(hasSelection and index > 0)
 		self.moveDownActionButton.Enable(hasSelection and index != -1 and index < len(self.actions) - 1)
@@ -1119,6 +1123,14 @@ class InstantAccessItemDialog(wx.Dialog):
 			self.actions[index] = dialog.result
 			self.refreshActionsList(selectIndex=index)
 		dialog.Destroy()
+		self.actionsList.SetFocus()
+
+	def onDuplicateAction(self, event):
+		index = self.getSelectedActionIndex()
+		if index == -1:
+			return
+		self.actions.insert(index + 1, dict(self.actions[index]))
+		self.refreshActionsList(selectIndex=index + 1)
 		self.actionsList.SetFocus()
 
 	def onDeleteAction(self, event):

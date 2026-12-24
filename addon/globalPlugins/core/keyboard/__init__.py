@@ -27,6 +27,16 @@ _INJECTION_SETTLE_SECONDS = 0.02
 # Characters typed under one settle time when no delay is set between them.
 _TYPING_RUN_LENGTH = 20
 
+_VK_RETURN = 0x0D
+# How long Shift, Ctrl or Alt stays down around Enter. Some programs, such as Unigram up to
+# 13.3, read the modifier when they handle Enter, not as it was when Enter was pressed; with
+# the modifier already up, Shift+Enter sent the message.
+_MODIFIED_ENTER_HOLD_SECONDS = 0.1
+
+
+def _is_modified_enter(codes):
+	return len(codes) > 1 and any(_is_list(code) and code[1] == _VK_RETURN for code in codes)
+
 
 def _should_wait_for_hook():
 	try:
@@ -176,7 +186,15 @@ def send(hotkey, do_press=True, do_release=True, through_nvda=False):
 	with _nullcontext() if through_nvda else _ignore_nvda_injection():
 		if callable(send_step):
 			for step in parsed:
-				send_step([keys[0] for keys in step], do_press=do_press, do_release=do_release)
+				codes = [keys[0] for keys in step]
+				if do_press and do_release and _is_modified_enter(codes):
+					try:
+						send_step(codes, do_release=False)
+						_time.sleep(_MODIFIED_ENTER_HOLD_SECONDS)
+					finally:
+						send_step(codes, do_press=False)
+				else:
+					send_step(codes, do_press=do_press, do_release=do_release)
 			return
 		pressed = []
 		try:

@@ -23,14 +23,14 @@ Live tests, in this order, in portable NVDA 2026.2:
 - [ ] 17. "Keep open" with Keystrokes and with an NVDA command: both work, and the mode is still open afterwards.
 - [ ] 18. On the installed NVDA 2025.3.2 (32-bit): repeat 1, 4, 9, 13 and 17.
 
-Retest after the tester's report (2026-12-17, branch `fix/2026.8-tester-feedback`):
+Second tester report (2026-12-23): recording keys, the program filter, m under the Arabic keyboard, Choose app and file paths passed. Retest the fixes on `fix/2026.8-tester-feedback`:
 
-- [ ] Keystrokes with m, f, b, c, d under the Arabic keyboard press the letter (no browser, calculator or volume).
-- [ ] Record keys: Ctrl alone is heard on release, a held E once, Ctrl then Shift then 2 as ctrl+shift+2, right Ctrl as right ctrl.
-- [ ] Change NVDA+E in Input gestures to NVDA+A and remove NVDA+E: NVDA+E is then free for an item.
-- [ ] The program list filter finds a program by typing part of its name.
-- [ ] Type the text with two lines in Telegram and in a browser chat: no early send. If Telegram still sends, take the NVDA log at debug level (line `typing line breaks in`).
-- [ ] Ask the tester: point 8 (what cannot be changed while open), point 13 (where Choose app was missing), points 21 to 23 (which page should not close, and the settings idea).
+- [ ] Start NVDA with NVDA+A added and NVDA+E removed in Input gestures: NVDA+E does nothing. If it still works, ask for `gestures.ini`.
+- [ ] Then give NVDA+E to an item: NVDA+A, NVDA+E runs it.
+- [ ] Type a three-line text in Telegram: one unsent message with three lines. If it is sent, ask for the Telegram program and version and the debug log line `typing line breaks in`.
+- [ ] Duplicate a Websites action in an item: one key opens two tabs.
+- [ ] Type a two-line text in a browser chat: no early send.
+- [ ] Next release: shorten the guide (asked for twice by the tester).
 
 Then: merge #27, #29, #30, #31 and `release/2026.8`, set the release date in both changelogs, tag `v2026.8`, and submit to the Add-on Store.
 

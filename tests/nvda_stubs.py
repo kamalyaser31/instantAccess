@@ -99,7 +99,12 @@ def normalizeGestureIdentifier(identifier):
 	return f"{prefix}:{'+'.join(sorted(main.split('+')))}"
 
 
-stub("inputCore", manager=Mock(), normalizeGestureIdentifier=normalizeGestureIdentifier)
+stub(
+	"inputCore",
+	manager=Mock(),
+	decide_executeGesture=Mock(),
+	normalizeGestureIdentifier=normalizeGestureIdentifier,
+)
 stub("keyboardHandler", KeyboardInputGesture=Mock())
 stub("scriptHandler", script=lambda **kw: lambda f: f)
 stub("tones", beep=lambda *a: None)

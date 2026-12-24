@@ -181,6 +181,22 @@ class DialogTests(unittest.TestCase):
 		targetCtrl.WriteText.assert_called_once_with("{date}")
 		targetCtrl.SetFocus.assert_called_once()
 
+	def test_duplicate_action_adds_an_independent_copy_after_it(self):
+		dialog = dialogs.InstantAccessItemDialog.__new__(dialogs.InstantAccessItemDialog)
+		dialog.actions = [{"type": "Websites", "path": "a"}, {"type": "Websites", "path": "b"}]
+		dialog.actionsList = Mock()
+		dialog.actionsList.GetFirstSelected.return_value = 0
+		dialog.refreshActionsList = Mock()
+		dialog.onDuplicateAction(None)
+		self.assertEqual([action["path"] for action in dialog.actions], ["a", "a", "b"])
+		dialog.refreshActionsList.assert_called_once_with(selectIndex=1)
+		dialog.actions[1]["path"] = "changed"
+		self.assertEqual(dialog.actions[0]["path"], "a")
+
+		dialog.actionsList.GetFirstSelected.return_value = -1
+		dialog.onDuplicateAction(None)
+		self.assertEqual(len(dialog.actions), 3)
+
 	def test_keystroke_recorder_blocks_windows_key_and_unregisters_hook(self):
 		import threading
 

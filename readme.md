@@ -187,7 +187,7 @@ Open it from **Preferences**, **Settings**, **instant Access**. The list shows e
 ### Item options
 
 *   **Name:** A name that no other item uses.
-*   **Actions:** The steps of the item. Use **Add**, **Edit**, **Delete**, **Move up** and **Move down**. In the list, `Delete` deletes, and `Ctrl+Up` and `Ctrl+Down` move an action.
+*   **Actions:** The steps of the item. Use **Add**, **Edit**, **Duplicate**, **Delete**, **Move up** and **Move down**. In the list, `Delete` deletes, and `Ctrl+Up` and `Ctrl+Down` move an action.
 *   **Interval between actions (seconds):** A pause after each action, except the last one.
 *   **Stop executing remaining actions if an action fails:** This is ticked by default. If you untick it, the next actions still run after a failure.
 *   **Announce the name when this item runs:** **Use the general setting**, **Announce** or **Do not announce**. Errors are always spoken.

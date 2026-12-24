@@ -272,6 +272,22 @@ class KeyboardTests(unittest.TestCase):
 			self.keyboard.release_stuck_modifiers()
 		self.assertEqual(calls, [[(0xA2, 0x1D, 2)]])
 
+	def test_shift_stays_down_while_the_program_handles_enter(self):
+		held = []
+		with (
+			patch.dict(self.backend.from_name, {"enter": [(0, (0x1C, 0x0D, 0, ()))]}),
+			patch.object(self.keyboard._time, "sleep", side_effect=lambda s: held.append((s, list(self.sent)))),
+		):
+			self.keyboard.send("shift+enter")
+			self.assertEqual([seconds for seconds, _sent in held if seconds >= 0.1], [0.1])
+			# Unigram reads Shift during this pause; nothing may be released before it.
+			sentBeforePause = held[0][1]
+			self.assertEqual([(vk, flags & 2) for vk, _scan, flags, _extra in sentBeforePause], [(0xA0, 0), (0x0D, 0)])
+			self.assertEqual([(vk, flags & 2) for vk, _scan, flags, _extra in self.sent[2:]], [(0x0D, 2), (0xA0, 2)])
+			held.clear()
+			self.keyboard.send("enter")
+			self.assertFalse([seconds for seconds, _sent in held if seconds >= 0.1])
+
 	def test_send_step_failure_attempts_release_of_pressed_keys(self):
 		calls = []
 

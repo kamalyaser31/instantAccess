@@ -8,6 +8,7 @@ import api
 import globalPluginHandler
 import globalVars
 import gui
+import inputCore
 import scriptHandler
 import tones
 import ui
@@ -32,7 +33,13 @@ from .constants import (
 	VERBOSITY_VALUES,
 )
 from .executor import ExecutionQueue, setClipboardText
-from .gestures import gestureKey, getAddonGestures, physicalGestureIdentifier
+from .gestures import (
+	gestureKey,
+	getAddonGestures,
+	isRemovedByUser,
+	migrateUserGestures,
+	physicalGestureIdentifier,
+)
 from .settings_panel import InstantAccessSettingsPanel
 
 addonHandler.initTranslation()
@@ -73,6 +80,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		if globalVars.appArgs.secure:
 			self.clearGestureBindings()
 			return
+		self._migrateUserGestures()
 		self.executionQueue = ExecutionQueue()
 		self._enabled = True
 		configPath = os.path.join(globalVars.appArgs.configPath, "instantAccess", "config.json")
@@ -85,11 +93,24 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		InstantAccessSettingsPanel.onVerbosityChanged = self.setVerbosityLevel
 		InstantAccessSettingsPanel.executionQueue = self.executionQueue
 		gui.settingsDialogs.NVDASettingsDialog.categoryClasses.append(InstantAccessSettingsPanel)
+		inputCore.decide_executeGesture.register(self._decideExecuteGesture)
+
+	def _migrateUserGestures(self):
+		defaults = {
+			"toggleInstantMode": ADDON_SCRIPT_GESTURES[TOGGLE_DESCRIPTION],
+			"reportCurrentAppName": ADDON_SCRIPT_GESTURES[REPORT_APP_NAME_DESCRIPTION],
+		}
+		try:
+			if migrateUserGestures(GlobalPlugin, defaults):
+				log.info("instantAccess: Cleaned up the add-on's entries in the user gesture map")
+		except Exception:
+			log.exception("instantAccess: Could not clean up the user gesture map")
 
 	def terminate(self):
 		self._enabled = False
 		if not hasattr(self, "executionQueue"):
 			return
+		inputCore.decide_executeGesture.unregister(self._decideExecuteGesture)
 		self.executionQueue.shutdown()
 		try:
 			gui.settingsDialogs.NVDASettingsDialog.categoryClasses.remove(InstantAccessSettingsPanel)
@@ -150,6 +171,14 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		if physId and physId not in identifiers:
 			identifiers.append(physId)
 		return identifiers
+
+	def _decideExecuteGesture(self, gesture):
+		"""Let an open layer use a gesture that the user took away from the add-on's own commands."""
+		if self.instantMode and not self._layerSuspension:
+			identifiers = self._gestureIdentifiers(gesture)
+			if any(key in self.gestureToItems for key in identifiers) and isRemovedByUser(self, identifiers):
+				gesture.script = self.getScript(gesture)
+		return True
 
 	def getScript(self, gesture):
 		if not self._enabled:

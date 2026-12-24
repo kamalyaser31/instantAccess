@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: instantAccess 2026.7\n"
 "Report-Msgid-Bugs-To: 'nvda-translations@groups.io'\n"
-"POT-Creation-Date: 2026-12-17 18:45+0200\n"
+"POT-Creation-Date: 2026-12-24 19:12+0200\n"
 "PO-Revision-Date: 2026-11-17 00:00+0800\n"
 "Last-Translator: cary-rowen <manchen_0528@outlook.com>\n"
 "Language-Team: Chinese Simplified\n"
@@ -41,7 +41,7 @@ msgstr "查找"
 #. Translators: OK button of the program picker dialog.
 #: addon\globalPlugins\core\command_picker_dialog.py:51
 #: addon\globalPlugins\core\item_dialog.py:557
-#: addon\globalPlugins\core\item_dialog.py:961
+#: addon\globalPlugins\core\item_dialog.py:963
 #: addon\globalPlugins\core\program_picker_dialog.py:57
 msgid "&OK"
 msgstr "确定(&O)"
@@ -54,7 +54,7 @@ msgstr "确定(&O)"
 #: addon\globalPlugins\core\command_picker_dialog.py:53
 #: addon\globalPlugins\core\help_dialog.py:41
 #: addon\globalPlugins\core\item_dialog.py:559
-#: addon\globalPlugins\core\item_dialog.py:963
+#: addon\globalPlugins\core\item_dialog.py:965
 #: addon\globalPlugins\core\program_picker_dialog.py:59
 #: addon\globalPlugins\core\settings_panel.py:453
 msgid "&Cancel"
@@ -149,7 +149,7 @@ msgstr "错误"
 #. Translators: Caption for confirmation dialogs.
 #. Translators: Title of the question before deleting an action.
 #: addon\globalPlugins\core\constants.py:72
-#: addon\globalPlugins\core\item_dialog.py:1133
+#: addon\globalPlugins\core\item_dialog.py:1145
 msgid "Confirm"
 msgstr "确认"
 
@@ -372,7 +372,7 @@ msgstr ""
 #. Translators: Announced when the user declines the Windows administrator prompt.
 #. Translators: Announced when NVDA+E stops a running item.
 #: addon\globalPlugins\core\executor.py:698
-#: addon\globalPlugins\core\plugin.py:349
+#: addon\globalPlugins\core\plugin.py:378
 msgid "Cancelled"
 msgstr "已取消"
 
@@ -384,7 +384,7 @@ msgstr "错误：无法启动程序"
 #. Translators: Announced when the stored interval between actions is invalid.
 #. Translators: Error shown when the interval between actions is not a number.
 #: addon\globalPlugins\core\executor.py:723
-#: addon\globalPlugins\core\item_dialog.py:1306
+#: addon\globalPlugins\core\item_dialog.py:1318
 msgid "Interval must be a valid number."
 msgstr "操作间隔必须为数字。"
 
@@ -455,8 +455,8 @@ msgstr "请按下要录制的按键，按 Esc 完成。"
 #. Translators: Error shown when the captured key is not a valid NVDA gesture.
 #. Translators: Error shown when the item's shortcut is not a valid NVDA gesture.
 #: addon\globalPlugins\core\item_dialog.py:450
-#: addon\globalPlugins\core\item_dialog.py:1267
-#: addon\globalPlugins\core\item_dialog.py:1324
+#: addon\globalPlugins\core\item_dialog.py:1279
+#: addon\globalPlugins\core\item_dialog.py:1336
 msgid "Invalid shortcut key."
 msgstr "快捷键无效。"
 
@@ -595,7 +595,7 @@ msgstr "选择文件"
 #. Translators: Error shown when the action's main field is empty.
 #. Translators: Error shown when the item has no name or no shortcut.
 #: addon\globalPlugins\core\item_dialog.py:758
-#: addon\globalPlugins\core\item_dialog.py:1288
+#: addon\globalPlugins\core\item_dialog.py:1300
 msgid "All fields are required."
 msgstr "请填写所有字段。"
 
@@ -680,144 +680,149 @@ msgstr "添加(&A)"
 msgid "&Edit"
 msgstr "编辑(&E)"
 
+#. Translators: Button that copies the selected action inside the same item.
+#: addon\globalPlugins\core\item_dialog.py:896
+msgid "Dup&licate"
+msgstr "复制(&L)"
+
 #. Translators: Button that deletes the selected action.
 #. Translators: Label for the Delete button in the settings panel.
-#: addon\globalPlugins\core\item_dialog.py:896
+#: addon\globalPlugins\core\item_dialog.py:898
 #: addon\globalPlugins\core\settings_panel.py:115
 msgid "&Delete"
 msgstr "删除(&D)"
 
 #. Translators: Button that moves the selected action up.
-#: addon\globalPlugins\core\item_dialog.py:898
+#: addon\globalPlugins\core\item_dialog.py:900
 msgid "Move &up"
 msgstr "上移(&U)"
 
 #. Translators: Button that moves the selected action down.
-#: addon\globalPlugins\core\item_dialog.py:900
+#: addon\globalPlugins\core\item_dialog.py:902
 msgid "Move do&wn"
 msgstr "下移(&W)"
 
 #. Translators: Label of the pause between the item's actions.
-#: addon\globalPlugins\core\item_dialog.py:905
+#: addon\globalPlugins\core\item_dialog.py:907
 msgid "Interval between actions (seconds)"
 msgstr "操作间隔（秒）"
 
 #. Translators: Checkbox that stops the item when one of its actions fails.
-#: addon\globalPlugins\core\item_dialog.py:914
+#: addon\globalPlugins\core\item_dialog.py:916
 msgid "Stop executing remaining actions if an action fails"
 msgstr "操作失败时停止执行剩余操作"
 
 #. Translators: Label of the choice whether this item speaks its name when it runs.
-#: addon\globalPlugins\core\item_dialog.py:921
+#: addon\globalPlugins\core\item_dialog.py:923
 msgid "Announce the name when this item runs"
 msgstr "运行此项目时朗读名称"
 
 #. Translators: Checkbox that turns an item on or off without deleting it.
-#: addon\globalPlugins\core\item_dialog.py:928
+#: addon\globalPlugins\core\item_dialog.py:930
 msgid "Enabled"
 msgstr "启用"
 
 #. Translators: Checkbox that keeps instant Access mode open after this item runs so another shortcut can be pressed right away.
-#: addon\globalPlugins\core\item_dialog.py:936
+#: addon\globalPlugins\core\item_dialog.py:938
 msgid "&Keep instant Access mode open after this item runs"
 msgstr ""
 
 #. Translators: Label of the button that sets the item's shortcut.
 #. Translators: Column label for shortcut in the list.
-#: addon\globalPlugins\core\item_dialog.py:953
+#: addon\globalPlugins\core\item_dialog.py:955
 #: addon\globalPlugins\core\settings_panel.py:104
 msgid "Shortcut"
 msgstr "快捷键"
 
 #. Translators: Checkbox that limits the item to the apps named in the next field.
-#: addon\globalPlugins\core\item_dialog.py:996
+#: addon\globalPlugins\core\item_dialog.py:999
 msgid "Restrict this shortcut to work in certain apps"
 msgstr "仅在指定应用程序中启用此快捷键"
 
 #. Translators: Label of the field for the apps the item is limited to.
-#: addon\globalPlugins\core\item_dialog.py:998
+#: addon\globalPlugins\core\item_dialog.py:1001
 msgid "App names, separated by commas"
 msgstr "应用程序名称，以逗号分隔"
 
 #. Translators: Hint shown inside the empty app names field.
-#: addon\globalPlugins\core\item_dialog.py:1001
+#: addon\globalPlugins\core\item_dialog.py:1004
 msgid "notepad, winword"
 msgstr "notepad, winword"
 
 #. Translators: Button that picks a running or installed app name for app restriction.
-#: addon\globalPlugins\core\item_dialog.py:1003
+#: addon\globalPlugins\core\item_dialog.py:1006
 msgid "Choose a&pp…"
 msgstr ""
 
 #. Translators: Label of the shortcut button. {gesture} is the shortcut, for example g.
-#: addon\globalPlugins\core\item_dialog.py:1040
+#: addon\globalPlugins\core\item_dialog.py:1043
 #, python-brace-format
 msgid "Shortcut key: {gesture}"
 msgstr "快捷键：{gesture}"
 
 #. Translators: Label of the shortcut button when no shortcut is set.
-#: addon\globalPlugins\core\item_dialog.py:1043
+#: addon\globalPlugins\core\item_dialog.py:1046
 msgid "Shortcut key: Undefined"
 msgstr "快捷键：未设置"
 
-#: addon\globalPlugins\core\item_dialog.py:1057
+#: addon\globalPlugins\core\item_dialog.py:1060
 msgid "Choose an application"
 msgstr ""
 
 #. Translators: Title of the dialog that adds an action.
-#: addon\globalPlugins\core\item_dialog.py:1105
+#: addon\globalPlugins\core\item_dialog.py:1109
 msgid "Add action"
 msgstr "添加操作"
 
 #. Translators: Title of the dialog that edits an action.
-#: addon\globalPlugins\core\item_dialog.py:1117
+#: addon\globalPlugins\core\item_dialog.py:1121
 msgid "Edit action"
 msgstr "编辑操作"
 
 #. Translators: Question before deleting an action.
-#: addon\globalPlugins\core\item_dialog.py:1131
+#: addon\globalPlugins\core\item_dialog.py:1143
 msgid "Are you sure you would like to delete the selected action?"
 msgstr "确定要删除选定的操作吗？"
 
 #. Translators: Error shown when a shortcut conflicts with a disabled item.
-#: addon\globalPlugins\core\item_dialog.py:1192
+#: addon\globalPlugins\core\item_dialog.py:1204
 #, fuzzy, python-brace-format
 msgid "This shortcut is already assigned to '{name}' (disabled)."
 msgstr "此快捷键已分配给该应用程序中的“{name}”项目。"
 
 #. Translators: Error shown when an app-specific shortcut conflicts with an existing item for specific apps.
-#: addon\globalPlugins\core\item_dialog.py:1201
+#: addon\globalPlugins\core\item_dialog.py:1213
 #, fuzzy, python-brace-format
 msgid "This shortcut is already assigned to '{name}' for {apps}."
 msgstr "此快捷键已分配给该应用程序中的“{name}”项目。"
 
 #. Translators: Error shown when an app-specific shortcut conflicts with an existing item.
-#: addon\globalPlugins\core\item_dialog.py:1206
+#: addon\globalPlugins\core\item_dialog.py:1218
 #, python-brace-format
 msgid "This shortcut is already assigned to '{name}' for this app."
 msgstr "此快捷键已分配给该应用程序中的“{name}”项目。"
 
 #. Translators: Error shown when a global shortcut conflicts with an existing item.
-#: addon\globalPlugins\core\item_dialog.py:1208
+#: addon\globalPlugins\core\item_dialog.py:1220
 #, python-brace-format
 msgid "This global shortcut is already assigned to '{name}'."
 msgstr "此全局快捷键已分配给“{name}”项目。"
 
-#: addon\globalPlugins\core\item_dialog.py:1226
+#: addon\globalPlugins\core\item_dialog.py:1238
 #, python-brace-format
 msgid ""
 "This shortcut is also used globally by '{name}'. Your app-specific item will "
 "take priority in its app."
 msgstr ""
 
-#: addon\globalPlugins\core\item_dialog.py:1233
+#: addon\globalPlugins\core\item_dialog.py:1245
 #, python-brace-format
 msgid ""
 "This shortcut is also used by '{name}' in {apps}. That item will take "
 "priority there."
 msgstr ""
 
-#: addon\globalPlugins\core\item_dialog.py:1241
+#: addon\globalPlugins\core\item_dialog.py:1253
 msgid ""
 "This key is used to browse items in instant Access mode. Assigning it here "
 "will override browsing for this key."
@@ -825,33 +830,33 @@ msgstr ""
 
 #. Translators: Error shown when the captured shortcut is one of the add-on's own commands.
 #. Translators: Error shown when the item's shortcut is one of the add-on's own commands.
-#: addon\globalPlugins\core\item_dialog.py:1260
-#: addon\globalPlugins\core\item_dialog.py:1317
+#: addon\globalPlugins\core\item_dialog.py:1272
+#: addon\globalPlugins\core\item_dialog.py:1329
 msgid "This shortcut is reserved for instant Access."
 msgstr "instantAccess 已保留此快捷键。"
 
 #. Translators: Prompt asking whether to keep a shortcut despite non-blocking overlap warnings.
-#: addon\globalPlugins\core\item_dialog.py:1275
+#: addon\globalPlugins\core\item_dialog.py:1287
 msgid "Use this shortcut anyway?"
 msgstr ""
 
 #. Translators: Error shown when the item has no actions.
-#: addon\globalPlugins\core\item_dialog.py:1292
+#: addon\globalPlugins\core\item_dialog.py:1304
 msgid "At least one action is required."
 msgstr "请至少添加一个操作。"
 
 #. Translators: Error shown when app restriction is on but the app name is empty.
-#: addon\globalPlugins\core\item_dialog.py:1297
+#: addon\globalPlugins\core\item_dialog.py:1309
 msgid "App name is required when app restriction is enabled."
 msgstr "将快捷键限定在指定应用程序中时，必须填写应用程序名称。"
 
 #. Translators: Error shown when the interval between actions is negative.
-#: addon\globalPlugins\core\item_dialog.py:1308
+#: addon\globalPlugins\core\item_dialog.py:1320
 msgid "Interval must be zero or greater."
 msgstr "操作间隔不能小于 0。"
 
 #. Translators: Error shown when another item has the same name.
-#: addon\globalPlugins\core\item_dialog.py:1332
+#: addon\globalPlugins\core\item_dialog.py:1344
 msgid "This name already exists."
 msgstr "该名称已存在。"
 
@@ -884,82 +889,82 @@ msgid "Error: NVDA command is not currently available"
 msgstr "错误：该 NVDA 命令当前不可用"
 
 #. Translators: Announced when variables are used in arguments of a batch file.
-#: addon\globalPlugins\core\placeholders.py:397
+#: addon\globalPlugins\core\placeholders.py:399
 msgid "Error: Cannot use variables in batch file arguments."
 msgstr "错误：不能在批处理文件参数中使用变量。"
 
 #. Translators: Announced when {selection} is used but nothing is selected.
-#: addon\globalPlugins\core\placeholders.py:400
+#: addon\globalPlugins\core\placeholders.py:402
 msgid "No text is selected."
 msgstr "未选择文本。"
 
 #. Translators: Announced when {file} is used but no file is selected in File Explorer.
-#: addon\globalPlugins\core\placeholders.py:403
+#: addon\globalPlugins\core\placeholders.py:405
 msgid "No file is selected in File Explorer."
 msgstr "文件资源管理器中未选择文件。"
 
 #. Translators: Announced when {folder} is used but no folder is open in File Explorer.
-#: addon\globalPlugins\core\placeholders.py:406
+#: addon\globalPlugins\core\placeholders.py:408
 msgid "No folder is open in File Explorer."
 msgstr "文件资源管理器中没有打开的文件夹。"
 
 #. Translators: Announced when instant Access mode is turned on but no items exist.
-#: addon\globalPlugins\core\plugin.py:257
+#: addon\globalPlugins\core\plugin.py:286
 msgid "No commands configured."
 msgstr "尚未配置项目。"
 
 #. Translators: Short announcement when instant Access mode turns on (advanced verbosity).
-#: addon\globalPlugins\core\plugin.py:270
+#: addon\globalPlugins\core\plugin.py:299
 msgid "On"
 msgstr "开启"
 
 #. Translators: Announced when instant Access mode turns on. {count} is the number of usable items.
-#: addon\globalPlugins\core\plugin.py:275
+#: addon\globalPlugins\core\plugin.py:304
 #, python-brace-format
 msgid "instant Access On. {count} commands loaded"
 msgstr "instantAccess 已开启，已加载 {count} 个项目。"
 
 #. Translators: Short announcement when instant Access mode turns off (advanced verbosity).
-#: addon\globalPlugins\core\plugin.py:290
+#: addon\globalPlugins\core\plugin.py:319
 msgid "Off"
 msgstr "关闭"
 
 #. Translators: Announced when instant Access mode turns off.
-#: addon\globalPlugins\core\plugin.py:293
+#: addon\globalPlugins\core\plugin.py:322
 msgid "instant Access Off"
 msgstr "instantAccess 已关闭。"
 
 #. Translators: Announced when a key with no item is pressed in instant Access mode.
-#: addon\globalPlugins\core\plugin.py:324
+#: addon\globalPlugins\core\plugin.py:353
 msgid "This gesture has no command assigned."
 msgstr "此按键没有对应的项目。"
 
 #. Translators: Announced when a shortcut belongs only to another application.
-#: addon\globalPlugins\core\plugin.py:328
+#: addon\globalPlugins\core\plugin.py:357
 #, fuzzy
 msgid "No item is available for this shortcut in this application."
 msgstr "当前应用程序中没有可用的项目。"
 
 #. Translators: Announced when browsing the layer but no item can run in the current application.
 #. Translators: Shown when no items can run in the current application.
-#: addon\globalPlugins\core\plugin.py:412
-#: addon\globalPlugins\core\plugin.py:438
+#: addon\globalPlugins\core\plugin.py:441
+#: addon\globalPlugins\core\plugin.py:467
 msgid "No items are available in this application."
 msgstr "当前应用程序中没有可用的项目。"
 
 #. Translators: Announced when Enter is pressed in browse mode before selecting an item.
-#: addon\globalPlugins\core\plugin.py:429
+#: addon\globalPlugins\core\plugin.py:458
 #, fuzzy
 msgid "No item selected."
 msgstr "未选择文本。"
 
 #. Translators: Message announced when current application name could not be determined.
-#: addon\globalPlugins\core\plugin.py:462
+#: addon\globalPlugins\core\plugin.py:491
 msgid "Could not determine current application name."
 msgstr "无法确定当前应用程序名称。"
 
 #. Translators: Message announced after the current app name was copied to the clipboard.
-#: addon\globalPlugins\core\plugin.py:467
+#: addon\globalPlugins\core\plugin.py:496
 msgid "App name copied to clipboard."
 msgstr "应用程序名称已复制到剪贴板。"
 
@@ -1186,6 +1191,7 @@ msgid ""
 "  - Choose a program from a list of running and installed programs, "
 "including Microsoft Store apps.\n"
 "  - You hear at once if a shortcut is already used by another item.\n"
+"  - Duplicate an action inside an item.\n"
 "  - Program actions also open Start Menu shortcuts and Windows addresses "
 "such as ms-settings:.\n"
 "  - New text snippets paste by default. Your existing snippets don't "
@@ -1199,6 +1205,8 @@ msgid ""
 "letters such as m no longer open the browser under the Arabic keyboard.\n"
 "  - Recording keys speaks each key as you press it and keeps right Ctrl, "
 "Shift, Alt and Windows.\n"
+"  - Typed text with several lines is no longer sent line by line in "
+"Telegram, and NVDA+E stops working once you remove it in Input gestures.\n"
 "- Version 2026.7:\n"
 "  - Find and run items: The list that F1 or H opens, with browsing turned "
 "on, now has a filter. Press Enter to run the selected item.\n"

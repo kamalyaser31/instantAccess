@@ -21,12 +21,14 @@ addon_info = AddonInfo(
   - Keep the mode open after an item: A new option for each item lets you press another key right away, for example to insert several snippets in a row.
   - Choose a program from a list of running and installed programs, including Microsoft Store apps.
   - You hear at once if a shortcut is already used by another item.
+  - Duplicate an action inside an item.
   - Program actions also open Start Menu shortcuts and Windows addresses such as ms-settings:.
   - New text snippets paste by default. Your existing snippets don't change.
   - A key with no item no longer closes the mode, so you can press another one. Escape closes it.
   - If something can't be opened, you hear the reason.
   - Fixed: Inserted text no longer triggers shortcuts, Ctrl no longer stays pressed after pasting, shortcuts work the same on Arabic and English keyboards, right Ctrl, right Alt and number pad keys are sent correctly, and letters such as m no longer open the browser under the Arabic keyboard.
   - Recording keys speaks each key as you press it and keeps right Ctrl, Shift, Alt and Windows.
+  - Typed text with several lines is no longer sent line by line in Telegram, and NVDA+E stops working once you remove it in Input gestures.
 - Version 2026.7:
   - Find and run items: The list that F1 or H opens, with browsing turned on, now has a filter. Press Enter to run the selected item.
   - Stop a running item: Press NVDA+E while an item or a test is running.

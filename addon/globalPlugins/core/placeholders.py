@@ -376,7 +376,9 @@ def formatSnippetForTarget(text, context=None, textAction="paste"):
 	appName = (context.get("appName", "") or "").strip().lower()
 	if textAction == "type" and "\n" in text:
 		log.debug("instantAccess: typing line breaks in %r, single-line=%s", appName, bool(context.get("isSingleLine")))
-	return text, ("shift+enter" if textAction == "type" and appName in CHAT_SHIFT_ENTER_APPS else "\n")
+	# With an unknown app, Shift+Enter is the safe choice: a plain Enter could send a message.
+	useShiftEnter = textAction == "type" and (not appName or appName in CHAT_SHIFT_ENTER_APPS)
+	return text, ("shift+enter" if useShiftEnter else "\n")
 
 
 def validateItemContext(item, context=None):

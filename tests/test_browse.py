@@ -334,6 +334,80 @@ class BrowseLayerTests(unittest.TestCase):
 				with patch.object(gestures.inputCore.manager, "getAllGestureMappings", return_value=mappings):
 					self.assertEqual(gestures.getAddonGestures("Toggle", ["kb:NVDA+e"]), expected)
 
+	def test_user_gesture_entries_are_cleaned_up(self):
+		import auditcore.gestures as gestures
+
+		cls = plugin.GlobalPlugin
+		new, old = f"{cls.__module__}.GlobalPlugin", "globalPlugins.instantAccess.GlobalPlugin"
+		e, a = "kb:e+nvda", "kb:a+nvda"
+
+		class GestureMap:
+			"""The parts of NVDA's GlobalGestureMap that the add-on uses."""
+
+			def __init__(self, sections):
+				self.saves = 0
+				self.entries = [
+					(gesture, *location.rsplit(".", 1), None if script == "None" else script)
+					for location, scripts in sections.items()
+					for script, keys in scripts.items()
+					for gesture in ([keys] if isinstance(keys, str) else keys)
+				]
+
+			def export(self):
+				out = {}
+				for gesture, module, className, script in self.entries:
+					out.setdefault(f"{module}.{className}", {}).setdefault(str(script), []).append(gesture)
+				return out
+
+			def add(self, *entry):
+				self.entries.append(entry)
+
+			def remove(self, *entry):
+				self.entries.remove(entry)
+
+			def save(self):
+				self.saves += 1
+
+			def getScriptsForGesture(self, wanted):
+				for gesture, _module, _className, script in self.entries:
+					if gesture == wanted:
+						yield cls, script
+
+		toggle = "toggleInstantMode"
+		cases = (
+			# The tester's report: the old entry came first, so NVDA+E worked after its removal.
+			({old: {toggle: e}, new: {toggle: a, "None": [e, e]}}, {new: {toggle: [a], "None": [e]}}),
+			({old: {toggle: a, "None": e}}, {new: {toggle: [a], "None": [e]}}),
+			# NVDA+E added again after a removal.
+			({old: {"None": e}, new: {toggle: e}}, {}),
+			({new: {toggle: e}}, {}),
+			({new: {"None": e}, "other.GlobalPlugin": {"x": e}}, None),
+			({}, None),
+		)
+		for before, after in cases:
+			with self.subTest(before=before):
+				gestureMap = GestureMap(before)
+				with patch.object(gestures.inputCore.manager, "userGestureMap", gestureMap):
+					changed = gestures.migrateUserGestures(cls, {toggle: ["kb:NVDA+e"]})
+					self.assertEqual(changed, after is not None)
+					self.assertEqual(gestureMap.saves, int(changed))
+					if changed:
+						self.assertEqual(gestureMap.export(), after)
+					self.assertFalse(gestures.migrateUserGestures(cls, {toggle: ["kb:NVDA+e"]}))
+
+		# NVDA blocks a removed gesture for the whole plugin; an item in the open layer still gets it.
+		instance = self.makePlugin([{"name": "x", "gestures": ["kb:nvda+e"], "actions": [], "enabled": True}])
+		instance.gestureToItems = {e: [{"name": "x"}]}
+		gesture = types.SimpleNamespace(normalizedIdentifiers=[e], script=None)
+		for removed, layerOpen, expected in ((True, True, True), (False, True, False), (True, False, False)):
+			with self.subTest(removed=removed, layerOpen=layerOpen):
+				gesture.script = None
+				instance.instantMode = layerOpen
+				gestureMap = GestureMap({new: {"None": e}} if removed else {})
+				with patch.object(gestures.inputCore.manager, "userGestureMap", gestureMap):
+					self.assertTrue(instance._decideExecuteGesture(gesture))
+				self.assertEqual(gesture.script is not None, expected)
+
 	def test_validate_gesture_name_is_layout_independent(self):
 		import auditcore.gestures as gestures
 

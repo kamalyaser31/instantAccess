@@ -826,7 +826,7 @@ class ExecutionTests(unittest.TestCase):
 		for textAction in ("copy", "paste"):
 			with self.subTest(textAction=textAction):
 				self.assertEqual(ph.formatSnippetForTarget("a\r\nb", {}, textAction), ("a\r\nb", "\n"))
-		self.assertEqual(ph.formatSnippetForTarget("a\r\nb", {}, "type"), ("a\nb", "\n"))
+		self.assertEqual(ph.formatSnippetForTarget("a\r\nb", {}, "type"), ("a\nb", "shift+enter"))
 
 	def test_single_line_replaces_newlines_and_chat_app_uses_shift_enter(self):
 		import auditcore.placeholders as ph

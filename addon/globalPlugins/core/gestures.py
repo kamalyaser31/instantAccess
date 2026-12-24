@@ -20,6 +20,8 @@ _OEM_VK_NAMES = {
 	0xBA: ";", 0xBB: "=", 0xBC: ",", 0xBD: "-", 0xBE: ".", 0xBF: "/",
 	0xC0: "`", 0xDB: "[", 0xDC: "\\", 0xDD: "]", 0xDE: "'",
 }
+# The module of the plugin class up to version 2026.1, still found in the settings of old users.
+_LEGACY_PLUGIN_MODULE = "globalPlugins.instantAccess"
 _MODIFIER_VKS = frozenset({0x10, 0x11, 0x12, 0x5B, 0x5C, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5})
 _VALID_MODIFIER_NAMES = frozenset(
 	{
@@ -146,6 +148,57 @@ def getAddonGestures(scriptDescription, fallback):
 	except Exception as e:
 		log.warning("instantAccess: Error retrieving gestures for '%s': %s", scriptDescription, e)
 	return list(fallback)
+
+
+def migrateUserGestures(pluginClass, defaults):
+	"""Keep one entry per gesture for *pluginClass* in the user's Input Gestures settings.
+
+	Up to version 2026.1 the class lived in globalPlugins.instantAccess. NVDA stores a gesture with
+	the module of its class and obeys the first entry, so an entry kept under the old module went on
+	working after the user removed the gesture. An entry that only repeats a default is dropped too:
+	NVDA would remove that entry alone, and the default would stay. *defaults* maps script names to
+	their default gestures.
+	"""
+	gestureMap = inputCore.manager.userGestureMap
+	current = (pluginClass.__module__, pluginClass.__name__)
+	stored = []
+	exported = gestureMap.export()
+	for module, className in (current, (_LEGACY_PLUGIN_MODULE, pluginClass.__name__)):
+		section = exported.get(f"{module}.{className}", {})
+		entries = [
+			(gesture, module, className, None if scriptName == "None" else scriptName)
+			for scriptName, gestures in section.items()
+			for gesture in ([gestures] if isinstance(gestures, str) else gestures)
+		]
+		# NVDA deletes a script entry when the gesture is removed, so one that is left is newer than a removal.
+		stored.extend(sorted(entries, key=lambda entry: entry[3] is None))
+	wanted = {}
+	for gesture, _module, _className, scriptName in stored:
+		wanted.setdefault(gesture, scriptName)
+	for scriptName, gestures in defaults.items():
+		for gesture in map(gestureKey, gestures):
+			if wanted.get(gesture) == scriptName:
+				del wanted[gesture]
+	if sorted(stored, key=str) == sorted(((g, *current, s) for g, s in wanted.items()), key=str):
+		return False
+	for entry in stored:
+		gestureMap.remove(*entry)
+	for gesture, scriptName in wanted.items():
+		gestureMap.add(gesture, *current, scriptName)
+	gestureMap.save()
+	return True
+
+
+def isRemovedByUser(plugin, identifiers):
+	"""Return True when the user removed the gesture from *plugin* in Input Gestures.
+
+	NVDA then blocks the gesture for every script of the plugin, items included.
+	"""
+	for identifier in identifiers:
+		for pluginClass, scriptName in inputCore.manager.userGestureMap.getScriptsForGesture(identifier):
+			if isinstance(plugin, pluginClass):
+				return scriptName is None
+	return False
 
 
 def validateGestureName(gestureName):
