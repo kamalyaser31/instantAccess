@@ -40,6 +40,8 @@ CHAT_SHIFT_ENTER_APPS = frozenset(
 		"thorium",
 	}
 )
+# Code editors that look like web pages to NVDA. Shift+Enter can run the selected code in them.
+PLAIN_ENTER_APPS = frozenset({"code", "code - insiders", "vscodium", "cursor", "windsurf"})
 # IAccessible2 state that Chromium and Firefox set on one-line fields.
 _IA2_STATE_SINGLE_LINE = 0x2000
 # An inserted date stays attached to these, as in (12/16/26) and "12/16/26".
@@ -393,7 +395,11 @@ def formatSnippetForTarget(text, context=None, textAction="paste"):
 			textAction, appName, bool(context.get("isSingleLine")), isWebPage,
 		)
 	# With an unknown app, Shift+Enter is the safe choice: a plain Enter could send a message.
-	useShiftEnter = textAction == "type" and (not appName or isWebPage or appName in CHAT_SHIFT_ENTER_APPS)
+	useShiftEnter = (
+		textAction == "type"
+		and appName not in PLAIN_ENTER_APPS
+		and (not appName or isWebPage or appName in CHAT_SHIFT_ENTER_APPS)
+	)
 	return text, ("shift+enter" if useShiftEnter else "\n")
 
 

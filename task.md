@@ -27,6 +27,7 @@ Third tester report (2026-12-25, Unigram 12.3.5): the default keys, removing NVD
 
 - [ ] Set shortcut: NVDA+E (after it is removed in Input gestures), NVDA+0 and Alt+G are accepted and run their items; Insert (once and twice quickly), Alt, and Ctrl+Shift+Alt alone are not taken; Win+E is taken and Start does not open; Escape cancels.
 - [ ] Type a two-line text in a message box and in a text area in Thorium: the lines stay separate and nothing is sent. A one-line field, such as an address or sign-in field, turns them into spaces. Take the debug log line `line breaks (type) in`, and the name of the site and the field.
+- [ ] Type a two-line text in a .py file in VS Code: two lines, and nothing runs.
 
 Next release:
 

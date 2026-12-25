@@ -836,6 +836,10 @@ class ExecutionTests(unittest.TestCase):
 			ph.formatSnippetForTarget("a\nb", {"appName": "some-browser", "isWebPage": True}, "type"),
 			("a\nb", "shift+enter"),
 		)
+		# In VS Code, Shift+Enter would run the line in the Python terminal.
+		self.assertEqual(
+			ph.formatSnippetForTarget("a\nb", {"appName": "code", "isWebPage": True}, "type"), ("a\nb", "\n")
+		)
 		self.assertEqual(ph.formatSnippetForTarget("a\r\nb", {}, "type"), ("a\nb", "shift+enter"))
 
 	def test_single_line_replaces_newlines_and_chat_app_uses_shift_enter(self):
