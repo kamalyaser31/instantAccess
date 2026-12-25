@@ -30,6 +30,8 @@
   - `gestures.getAddonGestures` reads the add-on's own gestures.
   - `gestures.migrateUserGestures` runs at start: it moves entries that 2026.1 users have under `globalPlugins.instantAccess` to the class's present module, because NVDA obeys the first entry. Moving the plugin class to another module needs the same step.
   - NVDA blocks a gesture the user removed for the whole plugin, so `GlobalPlugin._decideExecuteGesture` gives it back to an item while the layer is open.
+  - `ShortcutCaptureDialog` reads the shortcut from NVDA through `inputCore.decide_executeGesture`, because NVDA keeps its own key from every window.
+  - A control with an IA2 `tag` attribute is on a web page: typed line breaks use Shift+Enter there, and only an `input` element counts as single-line.
   - `keyboard.send` holds the modifiers of a modified Enter for 0.1 s: Unigram up to 13.3 reads Shift when it handles Enter.
   - `ConfigManager.saveItem(oldName, ...)` replaces `addItem` and `updateItem`.
   - `ConfigManager` keeps the normalized config in memory until a save or `replaceConfig` (import).

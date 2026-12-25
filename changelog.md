@@ -18,7 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - **New text snippets paste by default**: You can still choose **Type the text**. Your existing snippets don't change.
 - **The mode stays open after a wrong key**: If a key has no item here, the add-on tells you and waits for another key. Shortcuts with `Alt`, `Windows` or the NVDA key still close the mode.
-- **Dates and line breaks**: A snippet that starts or ends with `{date}` gets a space between the date and the text next to it, except inside brackets or quotes and before punctuation. Line breaks become spaces in fields that report a single line. **Type the text** uses `Shift+Enter` for new lines in chat programs such as Telegram and WhatsApp, and in web browsers.
+- **Dates and line breaks**: A snippet that starts or ends with `{date}` gets a space between the date and the text next to it, except inside brackets or quotes and before punctuation. Line breaks become spaces in fields that take a single line. **Type the text** uses `Shift+Enter` for new lines in chat programs such as Telegram and WhatsApp, and on web pages in any browser.
 - **Clearer errors**: If something can't be opened, you hear the reason, such as a missing folder, denied access, or no program for that file.
 
 ### Fixed
@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Ctrl no longer stays pressed after pasting**.
 - **Arabic and English keyboards**: Shortcuts on letters and punctuation keys work the same with both. Keyboards with Latin letters, such as German, keep their own key names.
 - **Recording keys**: On NVDA 2025.1 and later, you hear each key as you record it, a held key is recorded once, modifiers keep the order you pressed them, and right Ctrl, Shift, Alt and Windows are recorded as such. The Start menu no longer opens, and keypad keys are recorded.
+- **Setting a shortcut**: Shortcuts with the NVDA key, such as `NVDA+G`, and with `Alt` are now accepted, and `Insert`, `Alt` or `Ctrl+Shift+Alt` alone no longer count as a shortcut.
 - **Keystrokes under the Arabic keyboard**: Letters such as `m` or `f` no longer open the browser or the calculator or change the volume.
 - **Your own toggle key**: If you remove `NVDA+E` or `NVDA+Shift+E` in **Input gestures**, the key now stops working for the add-on, also for users who changed it in the first version. You can then use it for your items.
 - **Program list filter**: Typing in the filter now finds programs by name.

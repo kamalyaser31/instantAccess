@@ -269,8 +269,8 @@ def keyNameFromVirtualKey(vkCode, isExtended=False, layoutName=None):
 	return ""
 
 
-def physicalGestureIdentifier(gesture):
-	"""Return the kb: identifier that capture stores for this key, if its virtual key is available."""
+def gestureNameFromNvda(gesture):
+	"""Name the keys of an NVDA keyboard gesture, such as "NVDA+e", or return "" for an unknown key."""
 	vkCode = getattr(gesture, "vkCode", None)
 	if not isinstance(vkCode, int):
 		return ""
@@ -279,8 +279,23 @@ def physicalGestureIdentifier(gesture):
 	)
 	if not mainKey:
 		return ""
-	modifierNames = list(getattr(gesture, "modifierNames", None) or ())
-	return gestureKey("kb:" + "+".join(modifierNames + [mainKey]))
+	return "+".join([*(getattr(gesture, "modifierNames", None) or ()), mainKey])
+
+
+def physicalGestureIdentifier(gesture):
+	"""Return the kb: identifier that capture stores for this key, if its virtual key is available."""
+	name = gestureNameFromNvda(gesture)
+	return gestureKey("kb:" + name) if name else ""
+
+
+def isModifierPress(gesture):
+	"""Return True for a modifier key, also when NVDA lets a second press of its own key through."""
+	import keyboardHandler
+
+	return bool(
+		gesture.isModifier
+		or keyboardHandler.isNVDAModifierKey(gesture.vkCode, getattr(gesture, "isExtended", False))
+	)
 
 
 def getKeyNameFromEvent(event):

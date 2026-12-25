@@ -753,6 +753,9 @@ class ExecutionTests(unittest.TestCase):
 			(OtherObject, ia2SingleLine, roleEnum.COMBOBOX, {stateEnum.EDITABLE}, True),
 			(OtherObject, ia2SingleLine, roleEnum.COMBOBOX, set(), False),
 			(OtherObject, {"IA2States": 0x200}, roleEnum.EDITABLETEXT, {stateEnum.MULTILINE}, False),
+			# A message box with aria-multiline="false" still takes line breaks; an input element does not.
+			(OtherObject, {**ia2SingleLine, "IA2Attributes": {"tag": "div"}}, roleEnum.EDITABLETEXT, set(), False),
+			(OtherObject, {**ia2SingleLine, "IA2Attributes": {"tag": "input"}}, roleEnum.EDITABLETEXT, set(), True),
 			# NVDA reports no MULTILINE state for any UIA field, so its absence decides nothing.
 			(OtherObject, {}, roleEnum.EDITABLETEXT, set(), False),
 			(OtherObject, {}, roleEnum.DOCUMENT, set(), False),
@@ -772,7 +775,10 @@ class ExecutionTests(unittest.TestCase):
 					)
 					with patch.object(ex.api, "getFocusObject", return_value=fakeFocus, create=True):
 						info = ph.getFocusInputInfo()
-					self.assertEqual(info, {"isSingleLine": expectedSingle, "appName": "telegram"})
+					self.assertEqual(
+						info,
+						{"isSingleLine": expectedSingle, "appName": "telegram", "isWebPage": "IA2Attributes" in extra},
+					)
 
 	def test_get_caret_neighbors_uses_selection_and_skips_browse_mode(self):
 		import auditcore.placeholders as ph
@@ -826,6 +832,10 @@ class ExecutionTests(unittest.TestCase):
 		for textAction in ("copy", "paste"):
 			with self.subTest(textAction=textAction):
 				self.assertEqual(ph.formatSnippetForTarget("a\r\nb", {}, textAction), ("a\r\nb", "\n"))
+		self.assertEqual(
+			ph.formatSnippetForTarget("a\nb", {"appName": "some-browser", "isWebPage": True}, "type"),
+			("a\nb", "shift+enter"),
+		)
 		self.assertEqual(ph.formatSnippetForTarget("a\r\nb", {}, "type"), ("a\nb", "shift+enter"))
 
 	def test_single_line_replaces_newlines_and_chat_app_uses_shift_enter(self):

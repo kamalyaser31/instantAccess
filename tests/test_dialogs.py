@@ -214,10 +214,6 @@ class DialogTests(unittest.TestCase):
 			d._rawHookRegistered = False
 			d._closed = False
 			d._isActive = True
-			d._winPressed = False
-			d._winComboUsed = False
-			d._heldModVks = set()
-			d._heldWinKeys = set()
 			d._resetRecording()
 			d.EndModal = Mock(side_effect=lambda code: d._unregisterRawKeyHook())
 			return d
@@ -281,24 +277,66 @@ class DialogTests(unittest.TestCase):
 			dialog.EndModal.assert_called_once_with(wx.ID_OK)
 			self.assertEqual(registered, [])
 
-			# ShortcutCaptureDialog also captures Win+E via raw hook and closes cleanly.
-			shortcutDialog = dialogs.ShortcutCaptureDialog.__new__(dialogs.ShortcutCaptureDialog)
-			shortcutDialog.gestureName = ""
-			shortcutDialog._hookLock = threading.Lock()
-			shortcutDialog._rawHookRegistered = False
-			shortcutDialog._closed = False
-			shortcutDialog._isActive = True
-			shortcutDialog._winPressed = False
-			shortcutDialog._winComboUsed = False
-			shortcutDialog._heldModVks = set()
-			shortcutDialog._heldWinKeys = set()
-			shortcutDialog._registerRawKeyHook()
-			self.assertFalse(shortcutDialog._onRawKeyDecision(vkCode=0x5B, extended=True, pressed=True))
-			self.assertFalse(shortcutDialog._onRawKeyDecision(vkCode=0x45, extended=False, pressed=True))
+	def test_shortcut_capture_takes_complete_shortcuts_from_nvda(self):
+		CONTROL, ALT, SHIFT, WINDOWS, INSERT = 0xA2, 0xA4, 0xA0, 0x5B, 0x2D
+
+		def press(vkCode, *modifierNames, isModifier=False):
+			return types.SimpleNamespace(
+				vkCode=vkCode, isExtended=vkCode == INSERT, isModifier=isModifier, modifierNames=modifierNames, mainKeyName=""
+			)
+
+		def capture(*presses):
+			dialog = dialogs.ShortcutCaptureDialog.__new__(dialogs.ShortcutCaptureDialog)
+			dialog.gestureName, dialog._isActive, dialog._captured = "", True, False
+			dialog.EndModal = Mock()
+			queued = []
+			with patch.object(wx, "CallAfter", side_effect=lambda fn, *a: queued.append((fn, a))):
+				for gesture in presses:
+					# Every key is kept from NVDA and the system.
+					self.assertFalse(dialog._decideExecuteGesture(gesture))
 			for fn, args in queued:
 				fn(*args)
-			self.assertEqual(shortcutDialog.gestureName, "windows+e")
-			self.assertEqual(registered, [])
+			return dialog
+
+		insert = press(INSERT, isModifier=True)
+		alt = press(ALT, isModifier=True)
+		import keyboardHandler
+
+		with patch.object(
+			keyboardHandler, "isNVDAModifierKey", side_effect=lambda vk, ext: vk == INSERT, create=True
+		):
+			for presses, expected in (
+				((insert, press(0x45, "NVDA")), "NVDA+e"),
+				((insert, press(0x30, "NVDA")), "NVDA+0"),
+				((alt, press(0x47, "alt")), "alt+g"),
+				((press(WINDOWS, isModifier=True), press(0x45, "windows")), "windows+e"),
+				((press(0x47),), "g"),
+				# A held key repeats after the shortcut is complete.
+				((press(0x47), press(0x47)), "g"),
+			):
+				with self.subTest(expected=expected):
+					dialog = capture(*presses)
+					self.assertEqual(dialog.gestureName, expected)
+					dialog.EndModal.assert_called_once_with(wx.ID_OK)
+					self.assertTrue(dialogs.validateGestureName(expected))
+
+			for presses in (
+				(insert,),
+				# On a quick second press NVDA treats Insert as a normal key.
+				(insert, press(INSERT)),
+				(alt,),
+				(press(CONTROL, isModifier=True), press(SHIFT, "control", isModifier=True), alt),
+			):
+				with self.subTest(presses=presses):
+					capture(*presses).EndModal.assert_not_called()
+
+			with patch.object(dialogs, "gestureNameFromNvda", return_value="escape"):
+				capture(press(0x1B)).EndModal.assert_called_once_with(wx.ID_CANCEL)
+
+			dialog = capture()
+			self.assertTrue(dialog._decideExecuteGesture(types.SimpleNamespace(id="braille")))
+			dialog._isActive = False
+			self.assertTrue(dialog._decideExecuteGesture(press(0x47)))
 
 	def test_shortcut_conflict_warnings_handle_disabled_live_browse_and_multi_app(self):
 		items = [

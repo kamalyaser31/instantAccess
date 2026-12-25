@@ -37,6 +37,7 @@ CHAT_SHIFT_ENTER_APPS = frozenset(
 		"brave",
 		"opera",
 		"vivaldi",
+		"thorium",
 	}
 )
 # IAccessible2 state that Chromium and Firefox set on one-line fields.
@@ -293,12 +294,22 @@ def _isKnownSingleLine(focusObject):
 	if isinstance(focusObject, EditBase):
 		# Windows edit controls carry this in their window style, which NVDA turns into the state.
 		return True
+	# A page can call its message box single-line (aria-multiline="false") although it takes
+	# line breaks; on a page only an input element is sure to have one line.
+	if _webTag(focusObject) not in ("", "input"):
+		return False
 	return bool((getattr(focusObject, "IA2States", 0) or 0) & _IA2_STATE_SINGLE_LINE)
+
+
+def _webTag(focusObject):
+	"""The HTML tag of a control on a web page, or "" outside one. Works in every browser and Electron app."""
+	attributes = getattr(focusObject, "IA2Attributes", None)
+	return (attributes.get("tag") or "").lower() if isinstance(attributes, dict) else ""
 
 
 def getFocusInputInfo():
 	"""Read whether the focused edit control is single-line and its appName on the main thread."""
-	focusInfo = {"isSingleLine": False, "appName": ""}
+	focusInfo = {"isSingleLine": False, "appName": "", "isWebPage": False}
 	try:
 		import api
 		import controlTypes
@@ -309,6 +320,7 @@ def getFocusInputInfo():
 		focusInfo["appName"] = (
 			getattr(getattr(focusObject, "appModule", None), "appName", "") or ""
 		).strip().lower()
+		focusInfo["isWebPage"] = bool(_webTag(focusObject))
 		role = getattr(focusObject, "role", None)
 		states = getattr(focusObject, "states", None) or set()
 		roleEnum = controlTypes.Role
@@ -374,10 +386,14 @@ def formatSnippetForTarget(text, context=None, textAction="paste"):
 		# Each line break is sent as one key press; pasted text keeps its own line breaks.
 		text = normalized
 	appName = (context.get("appName", "") or "").strip().lower()
-	if textAction == "type" and "\n" in text:
-		log.debug("instantAccess: typing line breaks in %r, single-line=%s", appName, bool(context.get("isSingleLine")))
+	isWebPage = bool(context.get("isWebPage"))
+	if "\n" in normalized:
+		log.debug(
+			"instantAccess: line breaks (%s) in %r, single-line=%s, web page=%s",
+			textAction, appName, bool(context.get("isSingleLine")), isWebPage,
+		)
 	# With an unknown app, Shift+Enter is the safe choice: a plain Enter could send a message.
-	useShiftEnter = textAction == "type" and (not appName or appName in CHAT_SHIFT_ENTER_APPS)
+	useShiftEnter = textAction == "type" and (not appName or isWebPage or appName in CHAT_SHIFT_ENTER_APPS)
 	return text, ("shift+enter" if useShiftEnter else "\n")
 
 

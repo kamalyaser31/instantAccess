@@ -23,15 +23,15 @@ Live tests, in this order, in portable NVDA 2026.2:
 - [ ] 17. "Keep open" with Keystrokes and with an NVDA command: both work, and the mode is still open afterwards.
 - [ ] 18. On the installed NVDA 2025.3.2 (32-bit): repeat 1, 4, 9, 13 and 17.
 
-Second tester report (2026-12-23): recording keys, the program filter, m under the Arabic keyboard, Choose app and file paths passed. Retest the fixes on `fix/2026.8-tester-feedback`:
+Third tester report (2026-12-25, Unigram 12.3.5): the default keys, removing NVDA+E, three lines in Telegram and duplicating an action passed. Retest the fixes on `fix/2026.8-tester-feedback`:
 
-- [ ] First, with the default keys: open and close the mode twice with NVDA+E, then press NVDA+Shift+E. All of them answer.
-- [ ] Start NVDA with NVDA+A added and NVDA+E removed in Input gestures: NVDA+E does nothing. If it still works, ask for `gestures.ini`.
-- [ ] Then give NVDA+E to an item: NVDA+A, NVDA+E runs it.
-- [ ] Type a three-line text in Telegram: one unsent message with three lines. If it is sent, ask for the Telegram program and version and the debug log line `typing line breaks in`.
-- [ ] Duplicate a Websites action in an item: one key opens two tabs.
-- [ ] Type a two-line text in a browser chat: no early send.
-- [ ] Next release: shorten the guide (asked for twice by the tester).
+- [ ] Set shortcut: NVDA+E (after it is removed in Input gestures), NVDA+0 and Alt+G are accepted and run their items; Insert (once and twice quickly), Alt, and Ctrl+Shift+Alt alone are not taken; Win+E is taken and Start does not open; Escape cancels.
+- [ ] Type a two-line text in a message box and in a text area in Thorium: the lines stay separate and nothing is sent. A one-line field, such as an address or sign-in field, turns them into spaces. Take the debug log line `line breaks (type) in`, and the name of the site and the field.
+
+Next release:
+
+- [ ] Shorten the guide (asked for twice by the tester).
+- [ ] Tester's ideas, for Kamal to decide: open duplicated websites in tabs or windows; a space before typed text when there is text before it.
 
 Then: merge #27, #29, #30, #31 and `release/2026.8`, set the release date in both changelogs, tag `v2026.8`, and submit to the Add-on Store.
 
