@@ -4,7 +4,7 @@ All notable changes to the **instantAccess** add-on will be documented in this f
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [2026.8] - 2026-12-16
+## [2026.8] - 2026-12-26
 
 ### Added
 - **Keep the mode open after an item**: Each item has a new option, **Keep instant Access mode open after this item runs**, so you can press another key right away. Press `Escape` or `NVDA+E`, switch to another program, or run an item without this option to leave the mode. Text snippets you insert one after another get a space between them, unless one is already there or the next one starts with punctuation.
