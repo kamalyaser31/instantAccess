@@ -78,6 +78,9 @@ wx = stub(
 	EVT_LISTBOX_DCLICK=None,
 	EVT_BUTTON=None,
 	EVT_MENU=None,
+	EVT_ACTIVATE=None,
+	EVT_CLOSE=None,
+	EVT_WINDOW_DESTROY=None,
 	Menu=_StubMenu,
 	Button=lambda *a, **kw: Mock(),
 )
@@ -96,7 +99,12 @@ def normalizeGestureIdentifier(identifier):
 	return f"{prefix}:{'+'.join(sorted(main.split('+')))}"
 
 
-stub("inputCore", manager=Mock(), normalizeGestureIdentifier=normalizeGestureIdentifier)
+stub(
+	"inputCore",
+	manager=Mock(),
+	decide_executeGesture=Mock(),
+	normalizeGestureIdentifier=normalizeGestureIdentifier,
+)
 stub("keyboardHandler", KeyboardInputGesture=Mock())
 stub("scriptHandler", script=lambda **kw: lambda f: f)
 stub("tones", beep=lambda *a: None)
@@ -117,6 +125,9 @@ class BasePlugin:
 		pass
 
 	def bindGestures(self, gestures):
+		pass
+
+	def terminate(self):
 		pass
 
 

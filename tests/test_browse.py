@@ -229,10 +229,254 @@ class BrowseLayerTests(unittest.TestCase):
 		self.assertEqual(instance.executionQueue.submit.call_args.args[0]["name"], "Two")
 		self.assertFalse(instance.instantMode)
 
-	def test_enter_before_browsing_closes_layer_without_running(self):
+	def test_enter_before_browsing_announces_and_keeps_layer_open(self):
 		instance = self.makePlugin([storedItem("One", "kb:1")])
 		self.press(instance, "browseActivate")
 		instance.executionQueue.submit.assert_not_called()
+		self.assertTrue(instance.instantMode)
+		self.assertEqual(self.messages[-1], "No item selected.")
+
+	def test_unassigned_and_other_app_keys_announce_and_keep_layer_open(self):
+		instance = self.makePlugin([storedItem("Word only", "kb:w", "winword")])
+		# Unassigned key
+		self.press(instance, "invalidKey", "kb:q")
+		self.assertTrue(instance.instantMode)
+		self.assertEqual(self.messages[-1], "This gesture has no command assigned.")
+		# Key bound only to another app (not a browse key)
+		self.press(instance, "runInstantItem", "kb:w")
+		self.assertTrue(instance.instantMode)
+		self.assertEqual(self.messages[-1], "No item is available for this shortcut in this application.")
+		instance.executionQueue.submit.assert_not_called()
+
+	def test_unassigned_system_and_nvda_shortcuts_close_the_layer(self):
+		cases = (("alt", False), ("windows", False), ("NVDA", False), ("shift", True), ("control", True))
+		for modifier, staysOpen in cases:
+			with self.subTest(modifier=modifier):
+				instance = self.makePlugin([storedItem("One", "kb:1")])
+				gesture = types.SimpleNamespace(
+					identifiers=[f"kb:{modifier}+q"],
+					normalizedIdentifiers=[f"kb:{modifier.lower()}+q"],
+					modifierNames=[modifier],
+				)
+				with patch.object(globalPluginHandler.GlobalPlugin, "getScript", lambda self, g: None):
+					instance.getScript(gesture)(gesture)
+				self.assertEqual(instance.instantMode, staysOpen)
+
+	def test_layer_closes_before_item_is_queued(self):
+		instance = self.makePlugin([storedItem("One", "kb:1")])
+		layerStatesDuringSubmit = []
+		instance.executionQueue.submit.side_effect = lambda *a, **kw: layerStatesDuringSubmit.append(
+			instance.instantMode
+		)
+		self.press(instance, "runInstantItem", "kb:1")
+		self.assertEqual(layerStatesDuringSubmit, [False])
+
+		instance.activateInstantMode(speak=False)
+		self.press(instance, "browseNext")
+		self.press(instance, "browseActivate")
+		self.assertEqual(layerStatesDuringSubmit, [False, False])
+
+	def test_physical_key_capture_and_layer_match_under_arabic_layout(self):
+		import auditcore.gestures as gestures
+
+		fakeWx = Mock(WXK_F1=300, WXK_F24=323, WXK_NUMPAD0=400, WXK_NUMPAD9=409, WXK_NONE=0)
+		with patch.object(gestures, "wx", fakeWx):
+			for rawVk, arabicChar, expected in ((0x41, "ش", "a"), (0xBA, "ك", ";"), (0xDB, "ج", "[")):
+				event = Mock()
+				event.GetKeyCode.return_value = 0
+				event.GetRawKeyCode.return_value = rawVk
+				event.GetUnicodeKey.return_value = ord(arabicChar)
+				for mod in ("ControlDown", "AltDown", "ShiftDown", "MetaDown"):
+					getattr(event, mod).return_value = False
+				self.assertEqual(gestures.buildGestureNameFromEvent(event), expected)
+
+		instance = self.makePlugin([storedItem("Semicolon", "kb:;")])
+		arabicGesture = types.SimpleNamespace(
+			identifiers=["kb:ك"],
+			normalizedIdentifiers=["kb:ك"],
+			vkCode=0xBA,
+			isExtended=False,
+			modifierNames=[],
+		)
+		with patch.object(globalPluginHandler.GlobalPlugin, "getScript", lambda self, g: None):
+			script = instance.getScript(arabicGesture)
+			script(arabicGesture)
+		instance.executionQueue.submit.assert_called_once()
+		self.assertEqual(instance.executionQueue.submit.call_args.args[0]["name"], "Semicolon")
+
+	def test_latin_layouts_keep_their_own_punctuation_names(self):
+		import auditcore.gestures as gestures
+
+		# (virtual key, NVDA's name for it under the layout, name to store)
+		cases = (
+			(0xC0, "ö", "ö"), (0xBB, "plus", "plus"), (0xBF, "#", "#"),
+			(0xDC, "ZIRKUMFLEX", "\\"), (0xC0, "ذ", "`"), (0xBE, "ز", "."), (0xBA, "", ";"),
+		)
+		for vkCode, layoutName, expected in cases:
+			with self.subTest(layoutName=layoutName):
+				with patch.object(gestures, "_layoutKeyName", return_value=layoutName):
+					self.assertEqual(gestures.keyNameFromVirtualKey(vkCode), expected)
+				pressed = types.SimpleNamespace(vkCode=vkCode, mainKeyName=layoutName, modifierNames=[])
+				self.assertEqual(
+					gestures.physicalGestureIdentifier(pressed), gestures.gestureKey("kb:" + expected)
+				)
+
+	def test_removed_addon_gestures_are_not_brought_back(self):
+		import auditcore.gestures as gestures
+
+		for scriptInfo, expected in (
+			(types.SimpleNamespace(gestures=["kb:nvda+a"]), ["kb:nvda+a"]),
+			(types.SimpleNamespace(gestures=[]), []),
+			(None, ["kb:NVDA+e"]),
+		):
+			with self.subTest(expected=expected):
+				mappings = {gestures.CATEGORY_LABEL: {"Toggle": scriptInfo}} if scriptInfo else {}
+				with patch.object(gestures.inputCore.manager, "getAllGestureMappings", return_value=mappings):
+					self.assertEqual(gestures.getAddonGestures("Toggle", ["kb:NVDA+e"]), expected)
+
+	def test_user_gesture_entries_are_cleaned_up(self):
+		import auditcore.gestures as gestures
+
+		cls = plugin.GlobalPlugin
+		new, old = f"{cls.__module__}.GlobalPlugin", "globalPlugins.instantAccess.GlobalPlugin"
+		e, a = "kb:e+nvda", "kb:a+nvda"
+
+		class GestureMap:
+			"""The parts of NVDA's GlobalGestureMap that the add-on uses."""
+
+			def __init__(self, sections):
+				self.saves = 0
+				self.entries = [
+					(gesture, *location.rsplit(".", 1), None if script == "None" else script)
+					for location, scripts in sections.items()
+					for script, keys in scripts.items()
+					for gesture in ([keys] if isinstance(keys, str) else keys)
+				]
+
+			def export(self):
+				out = {}
+				for gesture, module, className, script in self.entries:
+					out.setdefault(f"{module}.{className}", {}).setdefault(str(script), []).append(gesture)
+				return out
+
+			def add(self, *entry):
+				self.entries.append(entry)
+
+			def remove(self, *entry):
+				self.entries.remove(entry)
+
+			def save(self):
+				self.saves += 1
+
+			def getScriptsForGesture(self, wanted):
+				for gesture, _module, _className, script in self.entries:
+					if gesture == wanted:
+						yield cls, script
+
+		toggle = "toggleInstantMode"
+		cases = (
+			# The tester's report: the old entry came first, so NVDA+E worked after its removal.
+			({old: {toggle: e}, new: {toggle: a, "None": [e, e]}}, {new: {toggle: [a], "None": [e]}}),
+			({old: {toggle: a, "None": e}}, {new: {toggle: [a], "None": [e]}}),
+			# NVDA+E added again after a removal.
+			({old: {"None": e}, new: {toggle: e}}, {}),
+			({new: {toggle: e}}, {}),
+			({new: {"None": e}, "other.GlobalPlugin": {"x": e}}, None),
+			({}, None),
+		)
+		for before, after in cases:
+			with self.subTest(before=before):
+				gestureMap = GestureMap(before)
+				with patch.object(gestures.inputCore.manager, "userGestureMap", gestureMap):
+					changed = gestures.migrateUserGestures(cls, {toggle: ["kb:NVDA+e"]})
+					self.assertEqual(changed, after is not None)
+					self.assertEqual(gestureMap.saves, int(changed))
+					if changed:
+						self.assertEqual(gestureMap.export(), after)
+					self.assertFalse(gestures.migrateUserGestures(cls, {toggle: ["kb:NVDA+e"]}))
+
+		# NVDA blocks a removed gesture for the whole plugin; an item in the open layer still gets it.
+		instance = self.makePlugin([storedItem("x", "kb:nvda+e")])
+		gesture = types.SimpleNamespace(normalizedIdentifiers=[e], script=None)
+		for removed, layerOpen, expected in ((True, True, True), (False, True, False), (True, False, False)):
+			with self.subTest(removed=removed, layerOpen=layerOpen):
+				gesture.script = None
+				instance.instantMode = layerOpen
+				gestureMap = GestureMap({new: {"None": e}} if removed else {})
+				with patch.object(gestures.inputCore.manager, "userGestureMap", gestureMap):
+					self.assertTrue(instance._decideExecuteGesture(gesture))
+				self.assertEqual(gesture.script is not None, expected)
+
+	def test_own_gestures_survive_the_layer_and_follow_input_gestures(self):
+		import auditcore.gestures as gestures
+		from auditcore.constants import REPORT_APP_NAME_DESCRIPTION, TOGGLE_DESCRIPTION
+
+		descriptions = {"toggleInstantMode": TOGGLE_DESCRIPTION, "reportCurrentAppName": REPORT_APP_NAME_DESCRIPTION}
+		defaults = {"kb:e+nvda": "toggleInstantMode", "kb:e+nvda+shift": "reportCurrentAppName"}
+		instance = self.makePlugin([storedItem("x", "kb:g")])
+		del instance._getGesturesForScript
+		instance.bindGestures = lambda bound: self.bound.update(
+			{normalizeGestureIdentifier(gesture): script for gesture, script in bound.items()}
+		)
+		userMap = {}
+
+		def getAllGestureMappings():
+			"""As in NVDA: user entries come first, then what is bound on the running plugin."""
+			infos = {name: types.SimpleNamespace(gestures=[]) for name in descriptions}
+			for source in (userMap, {g: s for g, s in self.bound.items() if g not in userMap}):
+				for gesture, script in source.items():
+					if script in infos:
+						infos[script].gestures.append(gesture)
+			return {gestures.CATEGORY_LABEL: {descriptions[name]: info for name, info in infos.items()}}
+
+		with patch.object(gestures.inputCore.manager, "getAllGestureMappings", side_effect=getAllGestureMappings):
+			for userEntries in ({}, {"kb:e+nvda": None, "kb:a+nvda": "toggleInstantMode"}):
+				with self.subTest(userEntries=userEntries):
+					userMap.clear()
+					userMap.update(userEntries)
+					instance.instantMode = True
+					instance.deactivateInstantMode(speak=False)
+					for _cycle in range(2):
+						instance.activateInstantMode(speak=False)
+						self.assertTrue(instance.instantMode)
+						for gesture, script in userEntries.items():
+							if script:
+								self.assertEqual(self.bound.get(gesture), script)
+						instance.deactivateInstantMode(speak=False)
+						# NVDA itself applies the user's entries, so only the defaults are bound here.
+						self.assertEqual(self.bound, defaults)
+					expected = [g for g, s in userEntries.items() if s] or ["kb:e+nvda"]
+					self.assertEqual(instance.getToggleGestures(), expected)
+
+			with patch.object(instance.configManager, "getItems", return_value=[]):
+				instance.activateInstantMode(speak=False)
+			self.assertEqual(self.bound, defaults)
+
+	def test_validate_gesture_name_is_layout_independent(self):
+		import auditcore.gestures as gestures
+
+		for valid in ("a", "control+shift+s", ";", "control+[", "control++", "+", "f12", "numLockNumpad1"):
+			with self.subTest(valid=valid):
+				self.assertTrue(gestures.validateGestureName(valid))
+		for invalid in ("", "control", "control+", "control+control+a", "badmod+a", "a b"):
+			with self.subTest(invalid=invalid):
+				self.assertFalse(gestures.validateGestureName(invalid))
+
+	def test_physical_key_matches_remapped_toggle_gesture_inside_layer(self):
+		instance = self.makePlugin([storedItem("One", "kb:1")])
+		instance._getGesturesForScript = (
+			lambda desc, fallback: ["kb:;"] if "Toggle" in desc else fallback
+		)
+		instance.activateInstantMode(speak=False)
+		arabicToggle = types.SimpleNamespace(
+			identifiers=["kb:ك"],
+			normalizedIdentifiers=["kb:ك"],
+			vkCode=0xBA,
+			isExtended=False,
+			modifierNames=[],
+		)
+		with patch.object(globalPluginHandler.GlobalPlugin, "getScript", lambda self, g: None):
+			instance.getScript(arabicToggle)(arabicToggle)
 		self.assertFalse(instance.instantMode)
 
 	def test_other_app_item_on_browse_key_falls_back_to_browsing(self):
@@ -311,6 +555,122 @@ class BrowseLayerTests(unittest.TestCase):
 		instance = self.makePlugin([storedItem("One", "kb:1"), storedItem("Word", "kb:w", "winword")])
 		instance.activateInstantMode(speak=True)
 		self.assertEqual(self.messages[-1], "instant Access On. 1 commands loaded")
+
+	def makeKeepOpenPlugin(self, action):
+		item = storedItem("Keys", "kb:1")
+		item["keepLayerOpen"] = True
+		item["actions"] = [action]
+		instance = self.makePlugin([item])
+		future = Mock()
+		instance.executionQueue.submit.return_value = future
+		self.press(instance, "runInstantItem", "kb:1")
+		return instance, future
+
+	def finishItem(self, future):
+		"""Run the callback of a finished item, and the calls it leaves for the main thread."""
+		queued = []
+		with (
+			patch("auditcore.plugin.wx.CallAfter", lambda fn, *a: queued.append((fn, a))),
+			patch("auditcore.plugin.wx.CallLater", lambda ms, fn, *a: fn(*a), create=True),
+		):
+			future.add_done_callback.call_args.args[0](future)
+			for fn, args in queued:
+				fn(*args)
+
+	def test_open_layer_lets_the_keys_of_a_running_item_through(self):
+		letter = types.SimpleNamespace(identifiers=["kb:1"], normalizedIdentifiers=["kb:1"], modifierNames=[])
+		for action in (
+			{"type": "Keystrokes", "data": {"keys": "1"}},
+			{"type": "NvdaCommands", "data": {"commandId": "kb:1"}},
+		):
+			with self.subTest(action=action["type"]):
+				instance, future = self.makeKeepOpenPlugin(action)
+				self.assertTrue(instance.instantMode)
+				self.assertNotIn("kb:1", self.bound)
+				self.assertIn("toggleInstantMode", self.bound.values())
+				with patch.object(globalPluginHandler.GlobalPlugin, "getScript", lambda self, g: None):
+					self.assertIsNone(instance.getScript(letter))
+				self.finishItem(future)
+				self.assertEqual(self.bound["kb:1"], "runInstantItem")
+				with patch.object(globalPluginHandler.GlobalPlugin, "getScript", lambda self, g: None):
+					self.assertIsNotNone(instance.getScript(letter))
+
+	def test_a_layer_closed_during_an_item_stays_closed(self):
+		instance, future = self.makeKeepOpenPlugin({"type": "Keystrokes", "data": {"keys": "1"}})
+		instance.deactivateInstantMode(speak=False)
+		self.finishItem(future)
+		self.assertFalse(instance.instantMode)
+		self.assertNotIn("kb:1", self.bound)
+
+	def test_typed_text_never_runs_an_item_in_an_open_layer(self):
+		instance = self.makePlugin([storedItem("One", "kb:1")])
+		packet = types.SimpleNamespace(
+			identifiers=["kb:1"], normalizedIdentifiers=["kb:1"], modifierNames=[], vkCode=0xE7
+		)
+		with patch.object(globalPluginHandler.GlobalPlugin, "getScript", lambda self, g: Mock()):
+			for busy in (True, False):
+				instance.executionQueue.isBusy.return_value = busy
+				self.assertEqual(instance.getScript(packet) is None, busy)
+
+	def test_keep_layer_open_chains_items_and_passes_session_state(self):
+		first = storedItem("Greeting", "kb:a")
+		first["keepLayerOpen"] = True
+		second = storedItem("Basmalah", "kb:s")
+		instance = self.makePlugin([first, second])
+
+		self.press(instance, "runInstantItem", "kb:a")
+		self.assertTrue(instance.instantMode)
+		firstSession = instance.executionQueue.submit.call_args.kwargs.get("chainState")
+		self.assertIsNotNone(firstSession)
+
+		# Follow-up item without keepLayerOpen closes the layer but keeps the same chain session.
+		self.press(instance, "runInstantItem", "kb:s")
+		self.assertFalse(instance.instantMode)
+		secondSession = instance.executionQueue.submit.call_args.kwargs.get("chainState")
+		self.assertIs(secondSession, firstSession)
+
+		# Re-opening the layer starts a brand new chain session.
+		instance.activateInstantMode(speak=False)
+		self.press(instance, "runInstantItem", "kb:a")
+		newSession = instance.executionQueue.submit.call_args.kwargs.get("chainState")
+		self.assertIsNotNone(newSession)
+		self.assertIsNot(newSession, firstSession)
+
+		# Browse Enter activation also respects keepLayerOpen.
+		self.press(instance, "browseNext")
+		self.press(instance, "browseActivate")
+		self.assertTrue(instance.instantMode)
+
+	def test_toggle_closes_open_layer_immediately_even_when_busy_and_foreground_switch_closes_layer(self):
+		first = storedItem("Greeting", "kb:a")
+		first["keepLayerOpen"] = True
+		instance = self.makePlugin([first])
+		instance.executionQueue.isBusy.return_value = True
+
+		# Pressing NVDA+E while layer is open closes the layer on the first press and cancels busy work.
+		instance.script_toggleInstantMode(None)
+		self.assertFalse(instance.instantMode)
+		instance.executionQueue.cancelCurrent.assert_called_once()
+		self.assertEqual(self.messages[-1], "instant Access Off")
+
+		# Pressing NVDA+E when layer is closed and queue is busy announces Cancelled.
+		instance.executionQueue.cancelCurrent.reset_mock()
+		instance.script_toggleInstantMode(None)
+		self.assertFalse(instance.instantMode)
+		instance.executionQueue.cancelCurrent.assert_called_once()
+		self.assertEqual(self.messages[-1], "Cancelled")
+
+		# Foreground change to a different app auto-closes an open layer; same app keeps it open.
+		instance.executionQueue.isBusy.return_value = False
+		instance.getCurrentAppName = Mock(return_value="notepad")
+		instance.activateInstantMode(speak=False)
+		self.assertTrue(instance.instantMode)
+		nextHandler = Mock()
+		instance.event_foreground(types.SimpleNamespace(appModule=types.SimpleNamespace(appName="notepad")), nextHandler)
+		self.assertTrue(instance.instantMode)
+		instance.event_foreground(types.SimpleNamespace(appModule=types.SimpleNamespace(appName="chrome")), nextHandler)
+		self.assertFalse(instance.instantMode)
+		self.assertEqual(self.messages[-1], "instant Access Off")
 
 
 if __name__ == "__main__":

@@ -292,6 +292,7 @@ class InstantAccessSettingsPanel(SettingsPanel):
 				stopOnError=result.get("stopOnError", True),
 				enabled=result.get("enabled", True),
 				announceName=result.get("announceName", ANNOUNCE_VALUES[0]),
+				keepLayerOpen=result.get("keepLayerOpen", False),
 			)
 		except (OSError, ValueError) as error:
 			_showSaveError(
@@ -306,7 +307,13 @@ class InstantAccessSettingsPanel(SettingsPanel):
 		return True
 
 	def _runItemDialog(self, title, existingItem=None, oldName=None):
-		dialog = InstantAccessItemDialog(self, self.configManager, title, existingItem=existingItem)
+		dialog = InstantAccessItemDialog(
+			self,
+			self.configManager,
+			title,
+			existingItem=existingItem,
+			browseEnabled=self.browseCheckBox.GetValue(),
+		)
 		while dialog.ShowModal() == wx.ID_OK:
 			if self._saveItemResult(dialog.result, oldName=oldName):
 				break

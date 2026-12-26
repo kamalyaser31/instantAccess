@@ -1,7 +1,7 @@
 # Instant Access for NVDA
 
 *   **Author:** Kamal Yaser
-*   **Version:** 2026.7
+*   **Version:** 2026.8
 *   **Compatibility:** NVDA 2024.1 and later
 
 Every day you open the same programs, visit the same websites and type the same replies. Each of these takes many key presses, and every shortcut you add is one more to remember.
@@ -45,7 +45,7 @@ That is the whole idea. An **item** has a name, a key, and one or more **actions
 
 *   `NVDA+E`: Turn Instant Access mode on or off. Then press the key of an item to run it.
 *   `Escape`: Leave the mode without running anything.
-*   Any other key that has no item: The add-on tells you, and leaves the mode.
+*   Any other key that has no item (or only belongs to another program): The add-on tells you, and keeps the mode open so you can press another key. A shortcut with `Alt`, `Windows` or the NVDA key closes the mode, so press it again to use it.
 *   `NVDA+E` while an item or a test is running: Stop it, and drop any items waiting to run.
 *   `NVDA+Shift+E`: Hear the name of the program you are in.
 *   `NVDA+Shift+E` pressed twice quickly: Copy that name to the clipboard.
@@ -62,7 +62,7 @@ Now, in Instant Access mode:
 
 *   `Down Arrow` or `Tab`: Hear the next item.
 *   `Up Arrow` or `Shift+Tab`: Hear the previous item.
-*   `Enter`: Run the item you last heard, and leave the mode. If you have not moved to an item yet, `Enter` only leaves the mode.
+*   `Enter`: Run the item you last heard, and leave the mode. If you have not moved to an item yet, the add-on tells you and keeps the mode open.
 *   `F1` or `H`: Open a list of your items, and leave the mode.
 
 The arrow keys go around in a circle: after the last item, you return to the first.
@@ -187,13 +187,14 @@ Open it from **Preferences**, **Settings**, **instant Access**. The list shows e
 ### Item options
 
 *   **Name:** A name that no other item uses.
-*   **Actions:** The steps of the item. Use **Add**, **Edit**, **Delete**, **Move up** and **Move down**. In the list, `Delete` deletes, and `Ctrl+Up` and `Ctrl+Down` move an action.
+*   **Actions:** The steps of the item. Use **Add**, **Edit**, **Duplicate**, **Delete**, **Move up** and **Move down**. In the list, `Delete` deletes, and `Ctrl+Up` and `Ctrl+Down` move an action.
 *   **Interval between actions (seconds):** A pause after each action, except the last one.
 *   **Stop executing remaining actions if an action fails:** This is ticked by default. If you untick it, the next actions still run after a failure.
 *   **Announce the name when this item runs:** **Use the general setting**, **Announce** or **Do not announce**. Errors are always spoken.
 *   **Enabled:** Untick this to turn the item off without deleting it. It doesn't run or appear in the mode, and the settings list marks it as disabled. Its shortcut stays reserved.
-*   **Restrict this shortcut to work in certain apps:** Tick this to limit the item to some programs. Then fill in **App names, separated by commas**. If the field is empty when you tick the box, it is filled with the program you were using before you opened the settings.
-*   **Shortcut:** Press this button, then press one key, such as `G`, or a combination, such as `Ctrl+Shift+G`. Every item needs one. `Escape`, `NVDA+E` and `NVDA+Shift+E` are reserved and can't be used.
+*   **Keep instant Access mode open after this item runs:** Tick this to keep instant Access mode active after the item runs so you can press another shortcut right away (for example, chaining several text snippets in one session). Consecutive text snippets pasted or typed in the same open session automatically get a single separating space unless one side already has whitespace or the next snippet starts with punctuation (such as `.` or `,`). Press `Escape` or `NVDA+E`, switch to another application, or run an item without this option to close the mode. If the item presses keys or runs an NVDA command, the mode pauses until it finishes, so keys you press meanwhile go to the program.
+*   **Restrict this shortcut to work in certain apps:** Tick this to limit the item to some programs. Then fill in **App names, separated by commas**, or press **Choose app…** to pick from running and installed programs. If the field is empty when you tick the box, it is filled with the program you were using before you opened the settings.
+*   **Shortcut:** Press this button, then press one key, such as `G`, or a combination, such as `Ctrl+Shift+G`. The dialog warns you right away if the key clashes with another item (including disabled ones), overlaps a global or app-specific item, or overrides a browse key while browsing is enabled. Letters and punctuation work the same under Arabic and English keyboard layouts. Layouts with Latin letters, such as German, keep their own names for keys such as `ö`. On NVDA 2025.1 and later, `Windows` combinations such as `Win+E` are captured without opening Windows shortcuts. Every item needs one. `Escape` and the keys of the add-on's own commands (`NVDA+E` and `NVDA+Shift+E` unless you changed them in **Input gestures**) are reserved and can't be used.
 
 An item without a restriction is global. If a global item and a restricted item use the same key, the restricted item wins in its program.
 
@@ -202,18 +203,19 @@ To add a second program to an item, go to that program and press `NVDA+Shift+E` 
 ### Action types
 
 *   **Website:** Opens an address in your default browser. It also opens other kinds of address, such as `ms-settings:bluetooth` for a page of Windows Settings, or `mailto:name@example.com`.
-*   **Program:** Starts a program. You can give a full path or a name Windows already knows, such as `notepad` or `cmd`. You can also add **Arguments**, and tick **Run as administrator**. Batch files (`.bat` and `.cmd`) work here too.
+*   **Program:** Starts a program. You can give a full path, a name Windows already knows such as `notepad` or `cmd`, a Start Menu shortcut (`.lnk`), or a Windows shell target such as `shell:AppsFolder\...` (for Microsoft Store apps), `ms-settings:sound`, or `tel:12345`. Press **Select program…** to pick from running and installed programs, including Microsoft Store apps, which keep working after the app is updated. You can also add **Arguments**, and tick **Run as administrator** (desktop programs only; virtual shell and Store app targets cannot run as administrator). Batch files (`.bat` and `.cmd`) work here too.
 *   **Folder:** Opens a folder in File Explorer.
 *   **File:** Opens a file in its default program.
 *   **NVDA command:** Runs an NVDA command. Press **Select command** to choose one from a list you can filter.
 *   **Text snippet:** Uses your own text in one of three ways:
-    *   **Type the text:** Types it as if you pressed the keys. **Typing delay** sets the pause between characters.
+    *   **Paste (default):** Pastes it, then puts your old text back on the clipboard. Only text can be restored: if the clipboard holds an image, or files copied in File Explorer, they are lost. In that case, choose **Type the text** instead.
+    *   **Type the text:** Types it as if you pressed the keys. **Typing delay** sets the pause between characters. In messaging apps such as Telegram or WhatsApp, and in web browsers, line breaks are sent with `Shift+Enter` so the message is not sent early.
     *   **Copy:** Puts it on the clipboard.
-    *   **Paste:** Pastes it, then puts your old text back on the clipboard. Only text can be restored: if the clipboard holds an image, or files copied in File Explorer, they are lost. In that case, choose **Type the text** instead.
-*   **Keystrokes:** Presses keys, one key or shortcut per line, such as `alt+f4` or `shift+f10`.
+    *   In fields that report a single line, line breaks are replaced with spaces when pasting or typing. Some programs don't report this, and your line breaks are kept there.
+*   **Keystrokes:** Presses keys, one key or shortcut per line, such as `alt+f4` or `shift+f10`. NVDA treats them as if you pressed them yourself, so they also work in browse mode.
     *   To repeat a key, add a space and a number: `down 5`.
     *   A line that starts with `#` is skipped, so you can use it for a note.
-    *   **Add keystroke:** Press this button, then press the keys you want, one after another, and press `Escape` to finish. Each key becomes a new line, and a key pressed several times in a row becomes one line, such as `down 3`. `Ctrl`, `Alt` or `Shift` pressed alone is recorded too, and you hear it when you press the next key. Numeric keypad keys use separate names such as `numpad1`, `numpadEnter`, and `numpadDivide`; keypad navigation keys use names such as `numpadHome`. NVDA may handle a keypad key before the recorder receives it, especially with Num Lock off; in that case, type the key name yourself. `Escape` finishes recording, so type `esc` if you need it.
+    *   **Add keystroke:** Press this button, then press the keys you want, one after another, and press `Escape` to finish. Each key becomes a new line, and a key pressed several times in a row becomes one line, such as `down 3`. On NVDA 2025.1 and later, you hear each key as you record it: `Ctrl`, `Alt`, `Shift` or `Windows` pressed alone when you release it, and a held key only once. Modifiers are written in the order you pressed them, and the right ones get their side, such as `right ctrl`. The Start menu does not open. Numeric keypad keys use separate names such as `numpad1`, `numpadEnter`, and `numpadDivide`; keypad navigation keys use names such as `numpadHome`. With older NVDA versions, a modifier pressed alone is heard only with the next key, and a keypad key may not reach the recorder; type its name yourself then. `Escape` finishes recording, so type `esc` if you need it.
     *   **Delay between keystrokes (seconds):** The pause between keys.
 
 Every action also has:
@@ -225,7 +227,7 @@ Every action also has:
 
 A variable is a word in braces that the add-on replaces when the item runs. They work in text snippets, website addresses and program arguments. Press **Insert variable** next to the field to choose one:
 
-*   **Date** (`{date}`) and **Time** (`{time}`): Now, in your Windows format.
+*   **Date** (`{date}`) and **Time** (`{time}`): Now, in your Windows format. When a text snippet starting or ending with `{date}` is inserted right next to other text, a separating space is added automatically without duplicating spaces. No space is added inside brackets or quotes, or before punctuation.
 *   **Clipboard text** (`{clipboard}`): The text you copied.
 *   **Selected text** (`{selection}`): The text selected when the item starts.
 *   **Selected file** (`{file}`): The file selected in File Explorer. If several are selected, all of them are used.
@@ -235,7 +237,7 @@ Good to know:
 
 *   If an item needs selected text, a selected file or an open folder and there is none, it stops before doing anything and tells you why.
 *   If a File Explorer window has several tabs, the file or folder may come from a tab other than the one you see.
-*   `{clipboard}`, `{selection}`, `{file}` and `{folder}` can't be used in the arguments of `.bat` and `.cmd` files, because the text could run as commands.
+*   `{clipboard}`, `{selection}`, `{file}` and `{folder}` can't be used in the arguments of `.bat` and `.cmd` files, or of a shortcut to one, because the text could run as commands.
 *   To type a brace, double it: `{{` gives `{` and `}}` gives `}`.
 *   If you made items with an older version, check any text that contains braces. Words such as `{date}` are now replaced, and `{{` now gives `{`.
 
@@ -261,7 +263,7 @@ The add-on keeps a backup of your items in `config.json.bak`. If your settings f
 
 These lines can show your item names and file paths, so read them before you post.
 
-See what changed in each version in the [changelog](https://github.com/kamalyaser31/instantAccess/blob/main/changelog.md).
+See what changed in each version in the [changelog](changelog.html) (or on [GitHub](https://github.com/kamalyaser31/instantAccess/blob/main/changelog.md)).
 
 ## For developers
 

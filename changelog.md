@@ -4,10 +4,34 @@ All notable changes to the **instantAccess** add-on will be documented in this f
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [2026.8] - 2026-12-26
+
+### Added
+- **Keep the mode open after an item**: Each item has a new option, **Keep instant Access mode open after this item runs**, so you can press another key right away. Press `Escape` or `NVDA+E`, switch to another program, or run an item without this option to leave the mode. Text snippets you insert one after another get a space between them, unless one is already there or the next one starts with punctuation.
+- **Choose a program from a list**: The new **Select program…** and **Choose app…** buttons list running and installed programs, including Microsoft Store apps, so you don't need to type a path or a name. A Store app you pick keeps working after it is updated.
+- **Duplicate an action**: The new **Duplicate** button in the item window copies the selected action inside the same item.
+- **Shortcut warnings right away**: When you set a shortcut, the add-on tells you at once if another item already uses it, or if it replaces a browse key.
+- **More things a Program action can open**: It now accepts Start Menu shortcuts (`.lnk`), Windows addresses such as `ms-settings:` or `tel:`, and `shell:` targets. The addresses and `shell:` targets can't run as administrator.
+- **Simplified Chinese**: The translation and the guide were updated for the features of 2026.7. Thanks to Cary Rowen (wencong).
+- **Arabic changelog**: The changes are now available in Arabic too, and each guide links to the changelog in its language.
+
+### Changed
+- **New text snippets paste by default**: You can still choose **Type the text**. Your existing snippets don't change.
+- **The mode stays open after a wrong key**: If a key has no item here, the add-on tells you and waits for another key. Shortcuts with `Alt`, `Windows` or the NVDA key still close the mode.
+- **Dates and line breaks**: A snippet that starts or ends with `{date}` gets a space between the date and the text next to it, except inside brackets or quotes and before punctuation. Line breaks become spaces in fields that take a single line. **Type the text** uses `Shift+Enter` for new lines in chat programs such as Telegram and WhatsApp, and on web pages in any browser.
+- **Clearer errors**: If something can't be opened, you hear the reason, such as a missing folder, denied access, or no program for that file.
 
 ### Fixed
+- **No unexpected shortcuts while text is inserted**: Text that the add-on types or pastes can no longer run an item or open the browser.
+- **Ctrl no longer stays pressed after pasting**.
+- **Arabic and English keyboards**: Shortcuts on letters and punctuation keys work the same with both. Keyboards with Latin letters, such as German, keep their own key names.
+- **Recording keys**: On NVDA 2025.1 and later, you hear each key as you record it, a held key is recorded once, modifiers keep the order you pressed them, and right Ctrl, Shift, Alt and Windows are recorded as such. The Start menu no longer opens, and keypad keys are recorded.
+- **Setting a shortcut**: Shortcuts with the NVDA key, such as `NVDA+G`, and with `Alt` are now accepted, and `Insert`, `Alt` or `Ctrl+Shift+Alt` alone no longer count as a shortcut.
+- **Keystrokes under the Arabic keyboard**: Letters such as `m` or `f` no longer open the browser or the calculator or change the volume.
+- **Your own toggle key**: If you remove `NVDA+E` or `NVDA+Shift+E` in **Input gestures**, the key now stops working for the add-on, also for users who changed it in the first version. You can then use it for your items.
+- **Program list filter**: Typing in the filter now finds programs by name.
 - **Keystrokes**: Right Ctrl and Right Alt are now sent as themselves, not as other keys, and keypad keys such as `numpad1` and `num 1` press the keypad key, not the number row. Keypad keys can now be recorded, and a shortcut taken from a keypad key gets the same name NVDA uses. Thanks to Cary Rowen.
+- **New lines in Telegram**: `Shift+Enter` is now held long enough for Telegram to see it, so each line is no longer sent as its own message.
 - **Website addresses**: An address with a port, such as `localhost:8080`, now opens. Before, it was not treated as a website address.
 - **Settings files**: A settings file saved by an editor that adds a hidden mark (BOM) at its start now loads and imports. Before, it was treated as damaged.
 

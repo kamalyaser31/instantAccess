@@ -10,10 +10,49 @@ import subprocess
 import time
 import urllib.parse
 
+from .constants import DEFAULT_TEXT_SNIPPET_ACTION
+from .programs import readShortcutTarget
+
 addonHandler.initTranslation()
 
 ALLOWED_VARIABLES = {"date", "time", "clipboard", "selection", "file", "folder"}
 CONTEXT_VARIABLES = {"selection", "file", "folder"}
+CHAT_SHIFT_ENTER_APPS = frozenset(
+	{
+		"telegram",
+		"whatsapp",
+		"whatsapp.root",
+		"discord",
+		"slack",
+		"teams",
+		"ms-teams",
+		"signal",
+		"skype",
+		"viber",
+		"element",
+		# In browsers Enter sends messages in web chats, and Shift+Enter adds a line in other fields.
+		"chrome",
+		"msedge",
+		"firefox",
+		"brave",
+		"opera",
+		"vivaldi",
+		"thorium",
+	}
+)
+# Code editors that look like web pages to NVDA. Shift+Enter can run the selected code in them.
+PLAIN_ENTER_APPS = frozenset({"code", "code - insiders", "vscodium", "cursor", "windsurf"})
+# IAccessible2 state that Chromium and Firefox set on one-line fields.
+_IA2_STATE_SINGLE_LINE = 0x2000
+# An inserted date stays attached to these, as in (12/16/26) and "12/16/26".
+_NO_SPACE_AFTER_CHARS = frozenset("([{<\"'«“‘")
+_NO_SPACE_BEFORE_CHARS = frozenset(".,;:!?)]}>\"'»”’،؛؟")
+_LEADING_DATE_RE = re.compile(r"^\{date\}", re.IGNORECASE)
+_TRAILING_DATE_RE = re.compile(r"\{date\}$", re.IGNORECASE)
+
+
+def _maskEscapedBraces(text):
+	return (text or "").replace("{{", "\x00").replace("}}", "\x01")
 
 
 def extractVariables(text):
@@ -41,8 +80,35 @@ def actionNeedsContext(action):
 	return bool(extractVariables(_placeholderText(action)) & CONTEXT_VARIABLES)
 
 
+def _isInsertedSnippet(action):
+	return (
+		action.get("type") == "TextSnippets"
+		and (action.get("textAction", DEFAULT_TEXT_SNIPPET_ACTION) or DEFAULT_TEXT_SNIPPET_ACTION)
+		.strip()
+		.lower()
+		!= "copy"
+	)
+
+
+def actionNeedsCaretNeighbors(action):
+	if not _isInsertedSnippet(action):
+		return False
+	masked = _maskEscapedBraces(action.get("path", ""))
+	return bool(_LEADING_DATE_RE.search(masked) or _TRAILING_DATE_RE.search(masked))
+
+
+def actionNeedsInputInfo(action):
+	if not _isInsertedSnippet(action):
+		return False
+	raw = action.get("path", "") or ""
+	return "\n" in raw or "\r" in raw or bool(extractVariables(raw) & {"clipboard", "selection"})
+
+
 def itemNeedsContext(item):
-	return any(actionNeedsContext(action) for action in item.get("actions", []))
+	return any(
+		actionNeedsContext(a) or actionNeedsCaretNeighbors(a) or actionNeedsInputInfo(a)
+		for a in item.get("actions", [])
+	)
 
 
 def _registryPath():
@@ -75,6 +141,12 @@ def _isBatchFile(path):
 	"""Resolve the path as the executor does: a bare "npm" can be npm.cmd on the PATH."""
 	cleaned = os.path.expandvars(os.path.expanduser((path or "").strip().strip("'\"")))
 	resolved = cleaned if os.path.exists(cleaned) else (findOnPath(cleaned) or cleaned)
+	if resolved.lower().endswith(".lnk"):
+		# A shortcut to a batch file runs through cmd.exe too; one that cannot be read is not trusted.
+		target = readShortcutTarget(resolved)
+		if target is None:
+			return True
+		resolved = target
 	return resolved.lower().endswith((".bat", ".cmd"))
 
 
@@ -83,24 +155,32 @@ def _quotePath(path):
 	return '"' + re.sub(r"(\\+)$", r"\1\1", path) + '"'
 
 
+def _getEditableTextObject():
+	import api
+
+	focusObject = api.getFocusObject()
+	if not focusObject:
+		return None
+	treeInterceptor = getattr(focusObject, "treeInterceptor", None)
+	if (
+		treeInterceptor
+		and getattr(treeInterceptor, "isReady", False)
+		and not getattr(treeInterceptor, "passThrough", True)
+	):
+		return treeInterceptor
+	return focusObject
+
+
 def getSelectionText():
 	"""Read selected text from the focus object or tree interceptor on the main thread."""
 	try:
-		import api
 		import textInfos
 
-		obj = api.getFocusObject()
-		if not obj:
+		target = _getEditableTextObject()
+		if not target:
 			return ""
-		treeInterceptor = getattr(obj, "treeInterceptor", None)
-		if (
-			treeInterceptor
-			and getattr(treeInterceptor, "isReady", False)
-			and not getattr(treeInterceptor, "passThrough", True)
-		):
-			obj = treeInterceptor
-		info = obj.makeTextInfo(textInfos.POSITION_SELECTION)
-		return (getattr(info, "text", "") or "").strip()
+		selectionInfo = target.makeTextInfo(textInfos.POSITION_SELECTION)
+		return (getattr(selectionInfo, "text", "") or "").strip()
 	except Exception as e:
 		log.debugWarning("instantAccess: Could not read selection: %s", e)
 		return ""
@@ -168,15 +248,159 @@ def getExplorerContext():
 	return {"file": "", "folder": "", "fileList": []}
 
 
-def captureContextSnapshot():
-	"""Capture main-thread context (selection, file, folder) before dispatching to worker."""
-	exp = getExplorerContext()
-	return {
-		"selection": getSelectionText(),
-		"file": exp.get("file", ""),
-		"folder": exp.get("folder", ""),
-		"fileList": exp.get("fileList", []),
+def _isBrowseModeActive(focusObject):
+	treeInterceptor = getattr(focusObject, "treeInterceptor", None)
+	return bool(
+		treeInterceptor
+		and getattr(treeInterceptor, "isReady", False)
+		and not getattr(treeInterceptor, "passThrough", True)
+	)
+
+
+def getCaretNeighbors():
+	"""Read the character before and after the active selection/caret on the main thread."""
+	neighbors = {"charBefore": "", "charAfter": ""}
+	try:
+		import api
+		import textInfos
+
+		focusObject = api.getFocusObject()
+		if not focusObject or _isBrowseModeActive(focusObject):
+			return neighbors
+		try:
+			span = focusObject.makeTextInfo(textInfos.POSITION_SELECTION)
+		except Exception:
+			span = focusObject.makeTextInfo(textInfos.POSITION_CARET)
+		unit = getattr(textInfos, "UNIT_CHARACTER", "character")
+		before = span.copy()
+		before.collapse()
+		if before.move(unit, -1) == -1:
+			before.expand(unit)
+			neighbors["charBefore"] = (getattr(before, "text", "") or "")[:1]
+		after = span.copy()
+		after.collapse(end=True)
+		after.expand(unit)
+		neighbors["charAfter"] = (getattr(after, "text", "") or "")[:1]
+	except Exception as e:
+		log.debugWarning("instantAccess: Could not read caret neighbors: %s", e)
+	return neighbors
+
+
+def _isKnownSingleLine(focusObject):
+	"""True only when the control itself says it has one line.
+
+	NVDA never reports MULTILINE for UIA controls, so a missing state proves nothing there.
+	"""
+	from NVDAObjects.window.edit import EditBase
+
+	if isinstance(focusObject, EditBase):
+		# Windows edit controls carry this in their window style, which NVDA turns into the state.
+		return True
+	# A page can call its message box single-line (aria-multiline="false") although it takes
+	# line breaks; on a page only an input element is sure to have one line.
+	if _webTag(focusObject) not in ("", "input"):
+		return False
+	return bool((getattr(focusObject, "IA2States", 0) or 0) & _IA2_STATE_SINGLE_LINE)
+
+
+def _webTag(focusObject):
+	"""The HTML tag of a control on a web page, or "" outside one. Works in every browser and Electron app."""
+	attributes = getattr(focusObject, "IA2Attributes", None)
+	return (attributes.get("tag") or "").lower() if isinstance(attributes, dict) else ""
+
+
+def getFocusInputInfo():
+	"""Read whether the focused edit control is single-line and its appName on the main thread."""
+	focusInfo = {"isSingleLine": False, "appName": "", "isWebPage": False}
+	try:
+		import api
+		import controlTypes
+
+		focusObject = api.getFocusObject()
+		if not focusObject:
+			return focusInfo
+		focusInfo["appName"] = (
+			getattr(getattr(focusObject, "appModule", None), "appName", "") or ""
+		).strip().lower()
+		focusInfo["isWebPage"] = bool(_webTag(focusObject))
+		role = getattr(focusObject, "role", None)
+		states = getattr(focusObject, "states", None) or set()
+		roleEnum = controlTypes.Role
+		stateEnum = controlTypes.State
+		if role in (roleEnum.DOCUMENT, roleEnum.TERMINAL):
+			return focusInfo
+		isEditableInput = role in (roleEnum.EDITABLETEXT, roleEnum.PASSWORDEDIT) or (
+			role == roleEnum.COMBOBOX and stateEnum.EDITABLE in states
+		)
+		focusInfo["isSingleLine"] = bool(
+			isEditableInput and stateEnum.MULTILINE not in states and _isKnownSingleLine(focusObject)
+		)
+	except Exception as e:
+		log.debugWarning("instantAccess: Could not read focus input info: %s", e)
+	return focusInfo
+
+
+def captureContextSnapshot(item=None):
+	"""Capture main-thread context needed by *item* (or selection/Explorer when item is None)."""
+	actions = item.get("actions", []) if item else None
+	needSel = actions is None or any("selection" in extractVariables(_placeholderText(a)) for a in actions)
+	needExp = actions is None or any(extractVariables(_placeholderText(a)) & {"file", "folder"} for a in actions)
+	exp = getExplorerContext() if needExp else {"file": "", "folder": "", "fileList": []}
+	snapshot = {
+		"selection": getSelectionText() if needSel else "",
+		"file": exp["file"],
+		"folder": exp["folder"],
+		"fileList": exp["fileList"],
 	}
+	if actions and any(actionNeedsCaretNeighbors(a) for a in actions):
+		snapshot.update(getCaretNeighbors())
+	if actions and any(actionNeedsInputInfo(a) for a in actions):
+		snapshot.update(getFocusInputInfo())
+	return snapshot
+
+
+def applyDateBoundarySpacing(rawTemplate, resolvedText, context=None):
+	"""Add a separating space when a {date} at the snippet boundary touches non-whitespace text."""
+	if not (rawTemplate and resolvedText and context) or "date" not in extractVariables(rawTemplate):
+		return resolvedText
+	masked = _maskEscapedBraces(rawTemplate)
+	before = context.get("charBefore", "") or ""
+	after = context.get("charAfter", "") or ""
+	separateBefore = before and not before.isspace() and before not in _NO_SPACE_AFTER_CHARS
+	separateAfter = after and not after.isspace() and after not in _NO_SPACE_BEFORE_CHARS
+	if _LEADING_DATE_RE.search(masked) and separateBefore and not resolvedText[0].isspace():
+		resolvedText = " " + resolvedText
+	if _TRAILING_DATE_RE.search(masked) and separateAfter and not resolvedText[-1].isspace():
+		resolvedText += " "
+	return resolvedText
+
+
+def formatSnippetForTarget(text, context=None, textAction="paste"):
+	"""Adapt line breaks to single-line inputs and chat apps. Returns (formattedText, newlineHotkey)."""
+	text = text or ""
+	if textAction == "copy":
+		return text, "\n"
+	context = context or {}
+	normalized = text.replace("\r\n", "\n").replace("\r", "\n")
+	if context.get("isSingleLine"):
+		text = re.sub(r"[ \t]*\n+[ \t]*", " ", normalized)
+	elif textAction == "type":
+		# Each line break is sent as one key press; pasted text keeps its own line breaks.
+		text = normalized
+	appName = (context.get("appName", "") or "").strip().lower()
+	isWebPage = bool(context.get("isWebPage"))
+	if "\n" in normalized:
+		log.debug(
+			"instantAccess: line breaks (%s) in %r, single-line=%s, web page=%s",
+			textAction, appName, bool(context.get("isSingleLine")), isWebPage,
+		)
+	# With an unknown app, Shift+Enter is the safe choice: a plain Enter could send a message.
+	useShiftEnter = (
+		textAction == "type"
+		and appName not in PLAIN_ENTER_APPS
+		and (not appName or isWebPage or appName in CHAT_SHIFT_ENTER_APPS)
+	)
+	return text, ("shift+enter" if useShiftEnter else "\n")
 
 
 def validateItemContext(item, context=None):

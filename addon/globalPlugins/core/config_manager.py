@@ -2,7 +2,13 @@
 
 from logHandler import log
 from .config_io import ensureConfigFile, loadConfigSafe, loadConfigFromPathStrict, saveConfig
-from .constants import ACTION_FIELDS, ANNOUNCE_VALUES, DEFAULT_SETTINGS, VERBOSITY_VALUES
+from .constants import (
+	ACTION_FIELDS,
+	ANNOUNCE_VALUES,
+	DEFAULT_SETTINGS,
+	LEGACY_TEXT_SNIPPET_ACTION,
+	VERBOSITY_VALUES,
+)
 from .gestures import appNamesConflict, gestureKey
 
 
@@ -54,7 +60,7 @@ class ConfigManager:
 			"path": data[ACTION_FIELDS[itemType]],
 			"arguments": data.get("arguments", ""),
 			"runAsAdmin": data.get("runAsAdmin", False),
-			"textAction": data.get("action", "type"),
+			"textAction": data.get("action", LEGACY_TEXT_SNIPPET_ACTION),
 			"typingDelay": data.get("typingDelay", 0.05),
 			"commandLabel": data.get("commandLabel", ""),
 			"pressDelay": data.get("pressDelay", 0.05),
@@ -69,6 +75,7 @@ class ConfigManager:
 			"interval": storedItem.get("interval", 0.0),
 			"stopOnError": storedItem.get("stopOnError", True),
 			"enabled": storedItem.get("enabled", True),
+			"keepLayerOpen": storedItem.get("keepLayerOpen", False),
 			"announceName": storedItem.get("announceName", ANNOUNCE_VALUES[0]),
 			"actions": [self._actionToPublic(action) for action in storedItem["actions"]],
 			"gestures": [gesture] if gesture else [],
@@ -86,7 +93,7 @@ class ConfigManager:
 		elif itemType == "NvdaCommands":
 			data["commandLabel"] = action.get("commandLabel", "")
 		elif itemType == "TextSnippets":
-			data["action"] = (action.get("textAction", "type") or "").strip().lower()
+			data["action"] = (action.get("textAction", LEGACY_TEXT_SNIPPET_ACTION) or "").strip().lower()
 			data["typingDelay"] = action.get("typingDelay", 0.05)
 		elif itemType == "Keystrokes":
 			data["pressDelay"] = action.get("pressDelay", 0.05)
@@ -102,6 +109,7 @@ class ConfigManager:
 		stopOnError=True,
 		enabled=True,
 		announceName=ANNOUNCE_VALUES[0],
+		keepLayerOpen=False,
 	):
 		item = {
 			"name": name,
@@ -109,6 +117,7 @@ class ConfigManager:
 			"interval": interval,
 			"stopOnError": bool(stopOnError),
 			"enabled": bool(enabled),
+			"keepLayerOpen": bool(keepLayerOpen),
 			"announceName": announceName,
 			"actions": [self._buildStoredAction(action) for action in actions],
 		}
@@ -131,19 +140,23 @@ class ConfigManager:
 		"""Get all configured item names."""
 		return {item.get("name", "") for item in self.getItems()}
 
-	def findGestureConflict(self, gesture, appName="", excludeName=""):
-		"""Find if a gesture conflicts with an existing item."""
+	def findGestureMatches(self, gesture, excludeName=""):
+		"""Return all existing items assigned to *gesture*, excluding *excludeName*."""
 		normalizedGesture = gestureKey(gesture)
 		if not normalizedGesture:
-			return None
-		for item in self.getItems():
-			if excludeName and item.get("name", "") == excludeName:
-				continue
-			for itemGesture in item.get("gestures", []):
-				if gestureKey(itemGesture) != normalizedGesture:
-					continue
-				if appNamesConflict(item.get("appName", ""), appName):
-					return item
+			return []
+		return [
+			item
+			for item in self.getItems()
+			if (not excludeName or item.get("name", "") != excludeName)
+			and any(gestureKey(itemGesture) == normalizedGesture for itemGesture in item.get("gestures", []))
+		]
+
+	def findGestureConflict(self, gesture, appName="", excludeName=""):
+		"""Find if a gesture conflicts with an existing item."""
+		for item in self.findGestureMatches(gesture, excludeName=excludeName):
+			if appNamesConflict(item.get("appName", ""), appName):
+				return item
 		return None
 
 	def getUniqueItemName(self, baseName):
@@ -169,6 +182,7 @@ class ConfigManager:
 		stopOnError=True,
 		enabled=True,
 		announceName=ANNOUNCE_VALUES[0],
+		keepLayerOpen=False,
 	):
 		"""Add an item, or replace oldName at its place; browsing follows the settings order."""
 		config = self._loadConfigForUpdate()
@@ -181,6 +195,7 @@ class ConfigManager:
 			stopOnError=stopOnError,
 			enabled=enabled,
 			announceName=announceName,
+			keepLayerOpen=keepLayerOpen,
 		)
 		items = []
 		replaced = False

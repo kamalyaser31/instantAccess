@@ -276,3 +276,22 @@ class ConfigTests(unittest.TestCase):
 		action = {"type": "Websites", "path": "https://example.invalid"}
 		manager.saveItem("b", "renamed", "kb:b", [action])
 		self.assertEqual([entry["name"] for entry in manager.getItems()], ["a", "renamed", "c"])
+
+	def test_keep_layer_open_persists_when_true_and_validates_type(self):
+		manager = cm.ConfigManager(self.path)
+		action = {"type": "TextSnippets", "path": "hello", "textAction": "paste"}
+		manager.saveItem(None, "First", "kb:a", [action], keepLayerOpen=True)
+		manager.saveItem(None, "Second", "kb:s", [action], keepLayerOpen=False)
+
+		items = {entry["name"]: entry for entry in manager.getItems()}
+		self.assertTrue(items["First"]["keepLayerOpen"])
+		self.assertFalse(items["Second"]["keepLayerOpen"])
+
+		raw = json.loads(Path(self.path).read_text(encoding="utf-8"))
+		rawByName = {entry["name"]: entry for entry in raw["items"]}
+		self.assertIs(rawByName["First"]["keepLayerOpen"], True)
+		self.assertNotIn("keepLayerOpen", rawByName["Second"])
+
+		raw["items"][0]["keepLayerOpen"] = "yes"
+		with self.assertRaises(ValueError):
+			io._validateConfig(raw)

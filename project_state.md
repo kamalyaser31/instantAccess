@@ -3,7 +3,7 @@
 ## Overview
 - **Name:** instantAccess
 - **Type:** NVDA Add-on
-- **Version:** 2026.7 (released on GitHub 2026-11-09, accepted in the Add-on Store 2026-11-10)
+- **Version:** 2026.8, released on GitHub 2026-12-26 (PR #32), not yet submitted to the Add-on Store, where 2026.7 is the latest
 - **Repository:** https://github.com/kamalyaser31/instantAccess
 - **Target NVDA Versions:** Minimum 2024.1.0, Last Tested 2026.1
 
@@ -28,6 +28,11 @@
   - Gesture lookups use `gestures.gestureKey` (`inputCore.normalizeGestureIdentifier`), and the layer reads `gesture.normalizedIdentifiers`.
   - `gestures.gestureDisplayText` gives NVDA's localized key names.
   - `gestures.getAddonGestures` reads the add-on's own gestures.
+  - `gestures.migrateUserGestures` runs at start: it moves entries that 2026.1 users have under `globalPlugins.instantAccess` to the class's present module, because NVDA obeys the first entry. Moving the plugin class to another module needs the same step.
+  - NVDA blocks a gesture the user removed for the whole plugin, so `GlobalPlugin._decideExecuteGesture` gives it back to an item while the layer is open.
+  - `ShortcutCaptureDialog` reads the shortcut from NVDA through `inputCore.decide_executeGesture`, because NVDA keeps its own key from every window.
+  - A control with an IA2 `tag` attribute is on a web page: typed line breaks use Shift+Enter there, and only an `input` element counts as single-line.
+  - `keyboard.send` holds the modifiers of a modified Enter for 0.1 s: Unigram up to 13.3 reads Shift when it handles Enter.
   - `ConfigManager.saveItem(oldName, ...)` replaces `addItem` and `updateItem`.
   - `ConfigManager` keeps the normalized config in memory until a save or `replaceConfig` (import).
   - `config_io` writes only when `NVDAState.shouldWriteToDisk()` allows it; otherwise it raises `DiskWriteDisabledError`.
@@ -40,6 +45,8 @@
 - Keystrokes (PR #26, Cary Rowen, merged 2026-11-15): `_winkeyboard.map_name` yields `(scan, vk, extended)` tuples, and `NAMED_KEYS` fixes special keys so localized `GetKeyNameText` names can't pick a wrong key. Keypad gesture names follow NVDA `vkCodes.py` (`numLockNumpad1` is the digit, `numpad1` is End with Num Lock off). Not tested live, by Kamal's choice. Tests: 118.
 - Decision (2026-11-07): conditions (if and else) are deferred until a real need appears; the design is in `plan-2026.8.md`.
 - Add keystroke opens `KeystrokeRecordDialog` (2026-11-08): it records keys until Escape, `executor.addRecordedKeystroke` merges a repeated key into a count (`down 3`), and Ctrl, Alt or Shift alone is recorded when the next key shows it was released alone, because wx sends no key-up to this dialog (an EVT_KEY_UP attempt failed live on 2026-11-08). Kamal confirmed Ctrl and Alt alone live on 2026-11-08. Tests: 107. Taken from nvdaMacroManager; stopping keys when the foreground program changes is planned for a later release.
+- PR #29 decisions (2026-12-16): `keyboard.send` hides keys from NVDA (`ignoreInjection`) unless `through_nvda=True`, which only Keystrokes actions use, so browse mode and caret speech work. A field counts as single-line only if it says so (`EditBase` window style or the IA2 SINGLE_LINE state), because NVDA never reports MULTILINE for UIA. Unassigned shortcuts with Alt, Windows or NVDA close the layer. Punctuation keys take US names only under non-Latin layouts; Latin layouts keep NVDA's own name.
+- PRs #30 and #31 decisions (2026-12-16): the picker stores Store apps as `shell:AppsFolder\<ID>` (`programs._readStoreApps`), never as a `WindowsApps` path, which changes with each version; COM on a worker thread goes through `programs._callWithComObject`. With "keep open", `plugin._layerSuspension` unbinds the layer while an item with Keystrokes or NVDA commands runs.
 - Keyboard library: three files, not the two the plan said. `__init__.py` holds `send` and `write`, `_winkeyboard.py` keeps only the sending code, `_canonical_names.py` is unchanged, and the MIT text is in `LICENSE.txt`. `_winkeyboard.py` stays separate because the tests replace it with a stand-in and CI runs on Linux, where `ctypes.WinDLL` does not exist.
 - Shared helpers `actionsNeedSwitchDelay` and `confirmSwitchDelay` in `item_dialog.py` serve both Test buttons. `queueRunItemExecution(item, preDelay=0)` passes the delay to the queue.
 - Edit Python files by script, not with the Edit tool. The workspace hook runs black on edited files, and black replaces this project's tab indentation (ruff format, `indent-style = "tab"`). Working copies mix CRLF and LF per file, so keep each file's line endings.

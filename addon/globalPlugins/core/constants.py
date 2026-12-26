@@ -37,14 +37,18 @@ ACTION_FIELDS = {
 	"Keystrokes": "keys",
 }
 
-TEXT_SNIPPET_ACTION_VALUES = ("type", "copy", "paste")
+TEXT_SNIPPET_ACTION_VALUES = ("paste", "type", "copy")
+DEFAULT_TEXT_SNIPPET_ACTION = TEXT_SNIPPET_ACTION_VALUES[0]
+# Stored actions from older configs that omitted "action" defaulted to "type".
+LEGACY_TEXT_SNIPPET_ACTION = "type"
 
 # Translators: Action labels for text snippet entries.
-TEXT_SNIPPET_ACTION_LABELS = [_("Type the text"), _("Copy"), _("Paste")]
+TEXT_SNIPPET_ACTION_LABELS = [_("Paste"), _("Type the text"), _("Copy")]
 
 TEXT_SNIPPET_ACTION_TO_LABEL = dict(zip(TEXT_SNIPPET_ACTION_VALUES, TEXT_SNIPPET_ACTION_LABELS))
 
-RESERVED_GESTURES = {"kb:escape", "kb:nvda+e", "kb:nvda+shift+e"}
+# Escape leaves the layer; the add-on's own commands are reserved by their current gestures.
+RESERVED_GESTURES = {"kb:escape"}
 
 # Translators: Category name for the instant Access add-on.
 CATEGORY_LABEL = _("instant Access")

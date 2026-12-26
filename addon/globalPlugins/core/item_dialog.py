@@ -1,19 +1,24 @@
 import os
+import threading
 
 import addonHandler
 import gui
+import inputCore
 import ui
 from gui import guiHelper, nvdaControls
 import wx
 
 from .command_picker_dialog import NvdaCommandPickerDialog
+from .program_picker_dialog import ProgramPickerDialog
 from .constants import (
 	ADDON_SCRIPT_GESTURES,
 	ALL_FILES_WILDCARD,
 	ANNOUNCE_LABELS,
 	ANNOUNCE_VALUES,
+	BROWSE_GESTURES,
 	CONFIRM_CAPTION,
 	ERROR_CAPTION,
+	LEGACY_TEXT_SNIPPET_ACTION,
 	RESERVED_GESTURES,
 	TEXT_SNIPPET_ACTION_LABELS,
 	TEXT_SNIPPET_ACTION_TO_LABEL,
@@ -22,17 +27,21 @@ from .constants import (
 	TYPE_SECTIONS,
 	TYPE_TO_LABEL,
 )
-from .executor import addRecordedKeystroke, expandPath, isValidKeystroke
+from .executor import addRecordedKeystroke, expandPath, isShellTarget, isValidKeystroke, suppressModifierMenu
 from .placeholders import actionNeedsContext, findOnPath
 from .timing import parseDelay
 from .gestures import (
+	appNamesConflict,
 	gestureToKeystroke,
+	keyNameFromVirtualKey,
 	parseAppNames,
 	buildGestureNameFromEvent,
 	formatGestureForDisplay,
 	gestureDisplayText,
 	gestureKey,
+	gestureNameFromNvda,
 	getAddonGestures,
+	isModifierPress,
 	normalizeGesture,
 	validateGestureName,
 )
@@ -73,8 +82,8 @@ def actionDetails(action, maxLength=50):
 		if itemType == "Keystrokes":
 			return firstLine
 		actionLabel = TEXT_SNIPPET_ACTION_TO_LABEL.get(
-			action.get("textAction", "type"),
-			TEXT_SNIPPET_ACTION_TO_LABEL["type"],
+			action.get("textAction", LEGACY_TEXT_SNIPPET_ACTION),
+			TEXT_SNIPPET_ACTION_TO_LABEL[LEGACY_TEXT_SNIPPET_ACTION],
 		)
 		# Translators: Summary of a text snippet action, e.g. "Paste: Hello".
 		return _("{action}: {preview}").format(action=actionLabel, preview=firstLine)
@@ -126,7 +135,7 @@ def actionsNeedSwitchDelay(actions):
 		itemType = action.get("type", "")
 		if itemType == "Keystrokes":
 			return True
-		if itemType == "TextSnippets" and action.get("textAction", "type") in ("type", "paste"):
+		if itemType == "TextSnippets" and action.get("textAction", LEGACY_TEXT_SNIPPET_ACTION) in ("type", "paste"):
 			return True
 	return False
 
@@ -140,32 +149,69 @@ def confirmSwitchDelay():
 	return gui.messageBox(msg, CONFIRM_CAPTION, wx.YES_NO | wx.ICON_QUESTION) == wx.YES
 
 
+_VK_ESCAPE = 0x1B
+# Keystroke names the recorder gives each modifier; left keys keep the plain name.
+_RECORDED_MODIFIER_NAMES = {
+	0x10: "shift", 0xA0: "shift", 0xA1: "right shift",
+	0x11: "ctrl", 0xA2: "ctrl", 0xA3: "right ctrl",
+	0x12: "alt", 0xA4: "alt", 0xA5: "right alt",
+	0x5B: "windows", 0x5C: "right windows",
+}
+
+
 class ShortcutCaptureDialog(wx.Dialog):
+	"""Takes the next shortcut from NVDA, so the NVDA key, Alt and Windows count as modifiers.
+
+	NVDA keeps its own key from every window, so key events of the dialog cannot show it.
+	"""
+
 	def __init__(self, parent):
 		# Translators: Title of the dialog that captures an item's shortcut.
 		wx.Dialog.__init__(self, parent, title=_("Set shortcut"), style=wx.DEFAULT_DIALOG_STYLE)
 		self.gestureName = ""
+		self._isActive = True
+		self._captured = False
 		mainSizer = wx.BoxSizer(wx.VERTICAL)
 		# Translators: Instruction in the shortcut capture dialog.
 		label = wx.StaticText(self, wx.ID_ANY, _("Press the desired shortcut key. Escape cancels."))
 		mainSizer.Add(label, 0, wx.ALL, 10)
 		self.SetSizerAndFit(mainSizer)
-		self.Bind(wx.EVT_CHAR_HOOK, self.onKeyPress)
+		self.Bind(wx.EVT_ACTIVATE, self._onDialogActivate)
+		inputCore.decide_executeGesture.register(self._decideExecuteGesture)
 		self.CentreOnScreen()
 
-	def onKeyPress(self, event):
-		if event.GetKeyCode() == wx.WXK_ESCAPE:
+	def stopCapture(self):
+		inputCore.decide_executeGesture.unregister(self._decideExecuteGesture)
+
+	def _onDialogActivate(self, event):
+		self._isActive = bool(event.GetActive())
+		event.Skip()
+
+	def _decideExecuteGesture(self, gesture):
+		"""Keep every key from NVDA and the system until one makes a complete shortcut.
+
+		Runs in NVDA's keyboard hook, so the dialog itself is closed through wx.CallAfter.
+		"""
+		if not self._isActive or not isinstance(getattr(gesture, "vkCode", None), int):
+			return True
+		if self._captured or isModifierPress(gesture):
+			return False
+		name = gestureNameFromNvda(gesture)
+		if name:
+			self._captured = True
+			wx.CallAfter(self._onCaptured, name)
+		return False
+
+	def _onCaptured(self, name):
+		if name == "escape":
 			self.EndModal(wx.ID_CANCEL)
 			return
-		gestureName = buildGestureNameFromEvent(event)
-		if not gestureName:
-			return
-		self.gestureName = gestureName
+		self.gestureName = name
 		self.EndModal(wx.ID_OK)
 
 
 class KeystrokeRecordDialog(wx.Dialog):
-	"""Records keys as keystroke lines until Escape."""
+	"""Records keys as keystroke lines until Escape without leaking presses to Start or UI buttons."""
 
 	def __init__(self, parent):
 		# Translators: Title of the dialog that records keys for a keystrokes action.
@@ -173,22 +219,128 @@ class KeystrokeRecordDialog(wx.Dialog):
 		self.lines = []
 		# A modifier pressed alone; whether it was alone is known only at the next key.
 		self._pendingModifier = ""
+		self._resetRecording()
 		mainSizer = wx.BoxSizer(wx.VERTICAL)
 		# Translators: Instruction in the dialog that records keys for a keystrokes action.
 		label = wx.StaticText(self, wx.ID_ANY, _("Press the keys to record. Escape finishes."))
 		mainSizer.Add(label, 0, wx.ALL, 10)
 		self.SetSizerAndFit(mainSizer)
 		self.Bind(wx.EVT_CHAR_HOOK, self.onKeyDown)
+		self._hookLock = threading.Lock()
+		self._rawHookRegistered = False
+		self._closed = False
+		self._isActive = True
+		self.Bind(wx.EVT_ACTIVATE, self._onDialogActivate)
+		self.Bind(wx.EVT_CLOSE, self._onDialogClose)
+		self.Bind(wx.EVT_WINDOW_DESTROY, self._onDialogDestroy)
+		self._registerRawKeyHook()
 		self.CentreOnScreen()
+
+	def _resetRecording(self):
+		# Modifiers held now, in the order they were pressed.
+		self._heldModifierVks = []
+		# Modifiers of the current chord, kept until they are all released.
+		self._chordModifiers = []
+		self._chordHasKey = False
+		self._heldKeyVks = set()
+
+	def _registerRawKeyHook(self):
+		# NVDA has this extension point since 2025.1; before that, onKeyDown records the keys.
+		decider = getattr(inputCore, "decide_handleRawKey", None)
+		if decider:
+			with self._hookLock:
+				decider.register(self._onRawKeyDecision)
+				self._rawHookRegistered = True
+
+	def _unregisterRawKeyHook(self):
+		with self._hookLock:
+			self._closed = True
+			wasRegistered = self._rawHookRegistered
+			self._rawHookRegistered = False
+		if wasRegistered:
+			inputCore.decide_handleRawKey.unregister(self._onRawKeyDecision)
+
+	def EndModal(self, retCode):
+		self._unregisterRawKeyHook()
+		super().EndModal(retCode)
+
+	def _onDialogActivate(self, event):
+		with self._hookLock:
+			self._isActive = bool(event.GetActive())
+			self._resetRecording()
+		event.Skip()
+
+	def _onDialogClose(self, event):
+		self._unregisterRawKeyHook()
+		event.Skip()
+
+	def _onDialogDestroy(self, event):
+		if event.GetEventObject() is self:
+			self._unregisterRawKeyHook()
+		event.Skip()
+
+	def _onRawKeyDecision(self, vkCode=0, extended=False, pressed=True, injected=False, **_unused):
+		"""Record every key from NVDA's raw key events and keep it from NVDA and the system.
+
+		Raw events give each key's press and release, so a modifier pressed alone is recorded
+		when it is released, held keys repeat nothing, and right-hand modifiers keep their side.
+		"""
+		if injected:
+			return True
+		with self._hookLock:
+			if self._closed or not self._isActive:
+				return True
+			modifierName = _RECORDED_MODIFIER_NAMES.get(vkCode)
+			if modifierName:
+				if pressed and vkCode not in self._heldModifierVks:
+					if not self._heldModifierVks:
+						self._chordModifiers = []
+						self._chordHasKey = False
+					self._heldModifierVks.append(vkCode)
+					if modifierName not in self._chordModifiers:
+						self._chordModifiers.append(modifierName)
+				elif not pressed and vkCode in self._heldModifierVks:
+					self._heldModifierVks.remove(vkCode)
+					if not self._heldModifierVks and not self._chordHasKey:
+						wx.CallAfter(self._recordAndSpeak, "+".join(self._chordModifiers))
+				return False
+			if not pressed:
+				self._heldKeyVks.discard(vkCode)
+				return False
+			if vkCode in self._heldKeyVks:
+				# A held key repeats; it was recorded once when pressed.
+				return False
+			self._heldKeyVks.add(vkCode)
+			if vkCode == _VK_ESCAPE and not self._heldModifierVks:
+				wx.CallAfter(self._finishRecording)
+				return False
+			self._chordHasKey = True
+			mainKey = keyNameFromVirtualKey(vkCode, extended)
+			modifiers = [_RECORDED_MODIFIER_NAMES[vk] for vk in self._heldModifierVks]
+			keystroke = "+".join(modifiers + [gestureToKeystroke(mainKey)]) if mainKey else ""
+			wx.CallAfter(self._recordAndSpeak, keystroke)
+			return False
+
+	def _recordAndSpeak(self, keystroke):
+		if not self._closed:
+			ui.message(self._record(keystroke))
+
+	def _finishRecording(self):
+		if not self._closed:
+			self.EndModal(wx.ID_OK if self.lines else wx.ID_CANCEL)
 
 	def onKeyDown(self, event):
 		keyCode = event.GetKeyCode()
-		modifierNames = {wx.WXK_CONTROL: "control", wx.WXK_ALT: "alt", wx.WXK_SHIFT: "shift"}
-		heldModifiers = {
-			"control": event.ControlDown(),
-			"alt": event.AltDown(),
-			"shift": event.ShiftDown(),
+		modifierNames = {
+			wx.WXK_CONTROL: "control", wx.WXK_ALT: "alt", wx.WXK_SHIFT: "shift",
+			wx.WXK_WINDOWS_LEFT: "windows", wx.WXK_WINDOWS_RIGHT: "windows",
 		}
+		heldModifiers = {
+			"control": event.ControlDown(), "alt": event.AltDown(),
+			"shift": event.ShiftDown(), "windows": event.MetaDown(),
+		}
+		if keyCode in (wx.WXK_ALT, wx.WXK_WINDOWS_LEFT, wx.WXK_WINDOWS_RIGHT) or event.AltDown() or event.MetaDown():
+			suppressModifierMenu()
 		pending = self._pendingModifier
 		self._pendingModifier = ""
 		spoken = []
@@ -199,8 +351,7 @@ class KeystrokeRecordDialog(wx.Dialog):
 			spoken.append(self._record(pending))
 		if keyCode in modifierNames:
 			name = modifierNames[keyCode]
-			othersHeld = any(held for other, held in heldModifiers.items() if other != name)
-			if not othersHeld and not event.MetaDown():
+			if not any(held for other, held in heldModifiers.items() if other != name):
 				self._pendingModifier = name
 		elif keyCode == wx.WXK_ESCAPE:
 			self.EndModal(wx.ID_OK if self.lines else wx.ID_CANCEL)
@@ -214,7 +365,7 @@ class KeystrokeRecordDialog(wx.Dialog):
 			ui.message(", ".join(spoken))
 
 	def _record(self, keystroke):
-		if not isValidKeystroke(keystroke):
+		if not keystroke or not isValidKeystroke(keystroke):
 			# Translators: Error shown when a captured key cannot be sent by a keystrokes action.
 			return _("Invalid shortcut key.")
 		return addRecordedKeystroke(self.lines, keystroke)
@@ -241,6 +392,14 @@ class InstantAccessActionDialog(wx.Dialog):
 			lambda: wx.TextCtrl(self, wx.ID_ANY),
 			# Translators: Button that opens a file or folder chooser for the action path.
 			lambda: wx.Button(self, wx.ID_ANY, _("Browse")),
+		)
+		# Translators: Button that opens a list of running and installed programs to choose from.
+		self.selectProgramButton = wx.Button(self, wx.ID_ANY, _("Select &program…"))
+		self.pathRow.Add(
+			self.selectProgramButton,
+			0,
+			wx.LEFT,
+			guiHelper.SPACE_BETWEEN_ASSOCIATED_CONTROL_HORIZONTAL,
 		)
 		# Translators: Button to open a menu of variables to insert into the path or URL field.
 		self.pathInsertVarButton = wx.Button(self, wx.ID_ANY, _("Insert &variable…"))
@@ -329,6 +488,7 @@ class InstantAccessActionDialog(wx.Dialog):
 		self.typeChoice.Bind(wx.EVT_CHOICE, self.onTypeChange)
 		self.snippetActionChoice.Bind(wx.EVT_CHOICE, self.onSnippetActionChange)
 		self.browseButton.Bind(wx.EVT_BUTTON, self.onBrowse)
+		self.selectProgramButton.Bind(wx.EVT_BUTTON, self.onSelectProgram)
 		self.commandButton.Bind(wx.EVT_BUTTON, self.onSelectCommand)
 		self.addKeystrokeButton.Bind(wx.EVT_BUTTON, self.onAddKeystroke)
 		self.pathInsertVarButton.Bind(wx.EVT_BUTTON, lambda evt: self.onInsertVariable(self.pathCtrl))
@@ -363,7 +523,7 @@ class InstantAccessActionDialog(wx.Dialog):
 			self.snippetCtrl.SetValue(action.get("path", ""))
 		else:
 			self.snippetCtrl.SetValue("")
-		actionValue = (action.get("textAction", TEXT_SNIPPET_ACTION_VALUES[0]) or "").strip().lower()
+		actionValue = (action.get("textAction", LEGACY_TEXT_SNIPPET_ACTION) or "").strip().lower()
 		if actionValue in TEXT_SNIPPET_ACTION_VALUES:
 			self.snippetActionChoice.SetSelection(TEXT_SNIPPET_ACTION_VALUES.index(actionValue))
 		if itemType == "Keystrokes":
@@ -398,6 +558,7 @@ class InstantAccessActionDialog(wx.Dialog):
 
 		self._setRowVisible(self.pathRow, showPath)
 		self.browseButton.Show(itemType in ("Programs", "Folders", "Files"))
+		self.selectProgramButton.Show(itemType == "Programs")
 		self.pathInsertVarButton.Show(itemType == "Websites")
 		self._setRowVisible(self.argumentsRow, showArguments)
 		self.argsInsertVarButton.Show(showArguments)
@@ -466,14 +627,31 @@ class InstantAccessActionDialog(wx.Dialog):
 			self.pathCtrl.SetValue(dialog.GetPath())
 		dialog.Destroy()
 
+	def onSelectProgram(self, event):
+		# Translators: Title of the dialog that chooses a running or installed program.
+		dialog = ProgramPickerDialog(
+			self,
+			_("Select a program"),
+			includeShortcuts=True,
+			requireTarget=True,
+		)
+		try:
+			if dialog.ShowModal() == wx.ID_OK and dialog.selectedEntry and dialog.selectedEntry.target:
+				self.pathCtrl.SetValue(dialog.selectedEntry.target)
+		finally:
+			dialog.Destroy()
+
 	def onAddKeystroke(self, event):
 		dialog = KeystrokeRecordDialog(self)
-		if dialog.ShowModal() == wx.ID_OK and dialog.lines:
-			text = self.snippetCtrl.GetValue()
-			if text and not text.endswith("\n"):
-				text += "\n"
-			self.snippetCtrl.SetValue(text + "\n".join(dialog.lines))
-		dialog.Destroy()
+		try:
+			if dialog.ShowModal() == wx.ID_OK and dialog.lines:
+				text = self.snippetCtrl.GetValue()
+				if text and not text.endswith("\n"):
+					text += "\n"
+				self.snippetCtrl.SetValue(text + "\n".join(dialog.lines))
+		finally:
+			dialog._unregisterRawKeyHook()
+			dialog.Destroy()
 
 	def onSelectCommand(self, event):
 		dialog = NvdaCommandPickerDialog(self, selectedCommandId=self.selectedCommandId)
@@ -500,9 +678,19 @@ class InstantAccessActionDialog(wx.Dialog):
 			gui.messageBox(_("All fields are required."), ERROR_CAPTION, wx.OK | wx.ICON_ERROR)
 			return None
 
+		if itemType == "Programs" and self.runAsAdminCheck.GetValue() and isShellTarget(path):
+			gui.messageBox(
+				# Translators: Error shown when Run as administrator is checked for a shell or Store app target.
+				_("Shell and Store app targets cannot be run as administrator."),
+				ERROR_CAPTION,
+				wx.OK | wx.ICON_ERROR,
+			)
+			return None
+
 		if not isTesting and itemType in ("Programs", "Folders", "Files"):
-			resolved = expandPath(path)
-			exists = os.path.exists(resolved)
+			shellTarget = itemType == "Programs" and isShellTarget(path)
+			resolved = path if shellTarget else expandPath(path)
+			exists = shellTarget or os.path.exists(resolved)
 			if not exists and itemType == "Programs":
 				exists = bool(findOnPath(resolved))
 			if not exists:
@@ -588,11 +776,12 @@ class InstantAccessActionDialog(wx.Dialog):
 
 
 class InstantAccessItemDialog(wx.Dialog):
-	def __init__(self, parent, configManager, title, existingItem=None):
+	def __init__(self, parent, configManager, title, existingItem=None, browseEnabled=None):
 		wx.Dialog.__init__(self, parent, title=title, style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
 		self.configManager = configManager
 		self.executionQueue = getattr(parent, "executionQueue", None)
 		self.getPreviousAppName = getattr(parent, "getPreviousAppName", None)
+		self.browseEnabled = browseEnabled
 		self.existingItem = existingItem
 		self.gesture = ""
 		self.actions = []
@@ -623,6 +812,8 @@ class InstantAccessItemDialog(wx.Dialog):
 		self.addActionButton = actionsButtons.addButton(self, label=_("&Add"))
 		# Translators: Button that edits the selected action.
 		self.editActionButton = actionsButtons.addButton(self, label=_("&Edit"))
+		# Translators: Button that copies the selected action inside the same item.
+		self.duplicateActionButton = actionsButtons.addButton(self, label=_("Dup&licate"))
 		# Translators: Button that deletes the selected action.
 		self.deleteActionButton = actionsButtons.addButton(self, label=_("&Delete"))
 		# Translators: Button that moves the selected action up.
@@ -660,9 +851,22 @@ class InstantAccessItemDialog(wx.Dialog):
 		self.enabledCheck.SetValue(True)
 		sizerHelper.addItem(self.enabledCheck)
 
-		self.restrictionRow, self.restrictToAppsCheck, self.appNameLabel, self.appNameCtrl = (
-			self._createRestrictionRow()
+		self.keepLayerOpenCheck = wx.CheckBox(
+			self,
+			wx.ID_ANY,
+			# Translators: Checkbox that keeps instant Access mode open after this item runs so another shortcut can be pressed right away.
+			_("&Keep instant Access mode open after this item runs"),
 		)
+		self.keepLayerOpenCheck.SetValue(False)
+		sizerHelper.addItem(self.keepLayerOpenCheck)
+
+		(
+			self.restrictionRow,
+			self.restrictToAppsCheck,
+			self.appNameLabel,
+			self.appNameCtrl,
+			self.chooseAppButton,
+		) = self._createRestrictionRow()
 		sizerHelper.addItem(self.restrictionRow, flag=wx.EXPAND)
 
 		self.shortcutRow, self.shortcutLabel, self.shortcutButton, _unused = _labeledRow(
@@ -687,6 +891,7 @@ class InstantAccessItemDialog(wx.Dialog):
 
 		self.addActionButton.Bind(wx.EVT_BUTTON, self.onAddAction)
 		self.editActionButton.Bind(wx.EVT_BUTTON, self.onEditAction)
+		self.duplicateActionButton.Bind(wx.EVT_BUTTON, self.onDuplicateAction)
 		self.deleteActionButton.Bind(wx.EVT_BUTTON, self.onDeleteAction)
 		self.moveUpActionButton.Bind(wx.EVT_BUTTON, self.onMoveActionUp)
 		self.moveDownActionButton.Bind(wx.EVT_BUTTON, self.onMoveActionDown)
@@ -696,6 +901,7 @@ class InstantAccessItemDialog(wx.Dialog):
 		self.actionsList.Bind(wx.EVT_KEY_DOWN, self.onActionsListKeyDown)
 		self.shortcutButton.Bind(wx.EVT_BUTTON, self.onSetShortcut)
 		self.restrictToAppsCheck.Bind(wx.EVT_CHECKBOX, self.onRestrictionToggle)
+		self.chooseAppButton.Bind(wx.EVT_BUTTON, self.onChooseApp)
 		self.okButton.Bind(wx.EVT_BUTTON, self.onOk)
 		self.Bind(wx.EVT_CHAR_HOOK, self.onCharHook)
 
@@ -716,6 +922,8 @@ class InstantAccessItemDialog(wx.Dialog):
 		appCtrl = wx.TextCtrl(self, wx.ID_ANY)
 		# Translators: Hint shown inside the empty app names field.
 		appCtrl.SetHint(_("notepad, winword"))
+		# Translators: Button that picks a running or installed app name for app restriction.
+		chooseAppButton = wx.Button(self, wx.ID_ANY, _("Choose a&pp…"))
 		row.Add(check, 0, wx.ALIGN_CENTER_VERTICAL)
 		row.Add(
 			appLabel,
@@ -724,7 +932,8 @@ class InstantAccessItemDialog(wx.Dialog):
 			guiHelper.SPACE_BETWEEN_ASSOCIATED_CONTROL_HORIZONTAL,
 		)
 		row.Add(appCtrl, 1, wx.LEFT, guiHelper.SPACE_BETWEEN_ASSOCIATED_CONTROL_HORIZONTAL)
-		return row, check, appLabel, appCtrl
+		row.Add(chooseAppButton, 0, wx.LEFT, guiHelper.SPACE_BETWEEN_ASSOCIATED_CONTROL_HORIZONTAL)
+		return row, check, appLabel, appCtrl, chooseAppButton
 
 	def _loadExistingItem(self, item):
 		self.nameCtrl.SetValue(item.get("name", ""))
@@ -736,6 +945,7 @@ class InstantAccessItemDialog(wx.Dialog):
 		self.stopOnErrorCheck.SetValue(bool(item.get("stopOnError", True)))
 		self.announceChoice.SetSelection(ANNOUNCE_VALUES.index(item.get("announceName", ANNOUNCE_VALUES[0])))
 		self.enabledCheck.SetValue(bool(item.get("enabled", True)))
+		self.keepLayerOpenCheck.SetValue(bool(item.get("keepLayerOpen", False)))
 		appName = (item.get("appName", "") or "").strip()
 		if appName:
 			self.restrictToAppsCheck.SetValue(True)
@@ -760,7 +970,26 @@ class InstantAccessItemDialog(wx.Dialog):
 		isRestricted = self.restrictToAppsCheck.GetValue()
 		self.appNameLabel.Show(isRestricted)
 		self.appNameCtrl.Show(isRestricted)
+		self.chooseAppButton.Show(isRestricted)
 		self.Layout()
+
+	def onChooseApp(self, event):
+		# Translators: Title of the dialog that chooses an app for shortcut restriction.
+		dialog = ProgramPickerDialog(
+			self,
+			_("Choose an application"),
+			includeShortcuts=False,
+			requireTarget=False,
+		)
+		try:
+			if dialog.ShowModal() == wx.ID_OK and dialog.selectedEntry and dialog.selectedEntry.appName:
+				existing = parseAppNames(self.appNameCtrl.GetValue())
+				chosen = dialog.selectedEntry.appName
+				if chosen not in existing:
+					existing.append(chosen)
+					self.appNameCtrl.SetValue(", ".join(existing))
+		finally:
+			dialog.Destroy()
 
 	def onRestrictionToggle(self, event):
 		isEmpty = not self.appNameCtrl.GetValue().strip()
@@ -787,6 +1016,7 @@ class InstantAccessItemDialog(wx.Dialog):
 		index = self.getSelectedActionIndex()
 		hasSelection = index != -1
 		self.editActionButton.Enable(hasSelection)
+		self.duplicateActionButton.Enable(hasSelection)
 		self.deleteActionButton.Enable(hasSelection)
 		self.moveUpActionButton.Enable(hasSelection and index > 0)
 		self.moveDownActionButton.Enable(hasSelection and index != -1 and index < len(self.actions) - 1)
@@ -813,6 +1043,14 @@ class InstantAccessItemDialog(wx.Dialog):
 			self.actions[index] = dialog.result
 			self.refreshActionsList(selectIndex=index)
 		dialog.Destroy()
+		self.actionsList.SetFocus()
+
+	def onDuplicateAction(self, event):
+		index = self.getSelectedActionIndex()
+		if index == -1:
+			return
+		self.actions.insert(index + 1, dict(self.actions[index]))
+		self.refreshActionsList(selectIndex=index + 1)
 		self.actionsList.SetFocus()
 
 	def onDeleteAction(self, event):
@@ -869,30 +1107,108 @@ class InstantAccessItemDialog(wx.Dialog):
 			reserved.update(gestureKey(gesture) for gesture in getAddonGestures(description, fallback))
 		return reserved
 
+	def _isBrowseEnabled(self):
+		if self.browseEnabled is not None:
+			return bool(self.browseEnabled)
+		return bool(self.configManager.getSettings().get("browseEnabled"))
+
+	def _currentAppNameFilter(self):
+		if not self.restrictToAppsCheck.GetValue():
+			return ""
+		return ", ".join(parseAppNames(self.appNameCtrl.GetValue()))
+
+	def _formatBlockingConflict(self, conflictItem, appName):
+		conflictName = conflictItem.get("name", "")
+		if not conflictItem.get("enabled", True):
+			# Translators: Error shown when a shortcut conflicts with a disabled item.
+			return _("This shortcut is already assigned to '{name}' (disabled).").format(name=conflictName)
+		if appName:
+			shared = [
+				app
+				for app in parseAppNames(appName)
+				if app in set(parseAppNames(conflictItem.get("appName", "")))
+			]
+			if shared:
+				# Translators: Error shown when an app-specific shortcut conflicts with an existing item for specific apps.
+				return _("This shortcut is already assigned to '{name}' for {apps}.").format(
+					name=conflictName,
+					apps=", ".join(shared),
+				)
+			# Translators: Error shown when an app-specific shortcut conflicts with an existing item.
+			return _("This shortcut is already assigned to '{name}' for this app.").format(name=conflictName)
+		# Translators: Error shown when a global shortcut conflicts with an existing item.
+		return _("This global shortcut is already assigned to '{name}'.").format(name=conflictName)
+
+	def _collectShortcutWarnings(self, normalizedGesture, appName):
+		"""Return (blockingError, warningMessages) for *normalizedGesture* under *appName*."""
+		excludeName = self.existingItem["name"] if self.existingItem else ""
+		warnings = []
+		for other in self.configManager.findGestureMatches(normalizedGesture, excludeName=excludeName):
+			otherApp = other.get("appName", "")
+			if appNamesConflict(otherApp, appName):
+				return self._formatBlockingConflict(other, appName), []
+			# Disabled items do not run in the layer, so they never take priority over another scope.
+			if not other.get("enabled", True):
+				continue
+			otherName = other.get("name", "")
+			if appName and not otherApp:
+				# Translators: Warning when an app-specific shortcut overlaps an existing global item.
+				warnings.append(
+					_(
+						"This shortcut is also used globally by '{name}'. Your app-specific item will take priority in its app.",
+					).format(name=otherName)
+				)
+			elif not appName and otherApp:
+				# Translators: Warning when a global shortcut overlaps an app-specific item.
+				warnings.append(
+					_(
+						"This shortcut is also used by '{name}' in {apps}. That item will take priority there.",
+					).format(name=otherName, apps=otherApp)
+				)
+		browseKeys = {gestureKey(key) for key in BROWSE_GESTURES}
+		if self._isBrowseEnabled() and gestureKey(normalizedGesture) in browseKeys:
+			# Translators: Warning when a shortcut overrides a layer browsing key.
+			warnings.append(
+				_(
+					"This key is used to browse items in instant Access mode. Assigning it here will override browsing for this key.",
+				)
+			)
+		return "", warnings
+
 	def onSetShortcut(self, event):
 		dialog = ShortcutCaptureDialog(self)
-		if dialog.ShowModal() == wx.ID_OK:
+		try:
+			if dialog.ShowModal() != wx.ID_OK:
+				return
 			gestureName = normalizeGesture(dialog.gestureName)
-			if not gestureName:
-				dialog.Destroy()
+		finally:
+			dialog.stopCapture()
+			dialog.Destroy()
+		if not gestureName:
+			return
+		if gestureKey(gestureName) in self.getReservedGestures():
+			gui.messageBox(
+				# Translators: Error shown when the captured shortcut is one of the add-on's own commands.
+				_("This shortcut is reserved for instant Access."),
+				ERROR_CAPTION,
+				wx.OK | wx.ICON_ERROR,
+			)
+			return
+		if not validateGestureName(formatGestureForDisplay(gestureName)):
+			# Translators: Error shown when the captured key is not a valid NVDA gesture.
+			gui.messageBox(_("Invalid shortcut key."), ERROR_CAPTION, wx.OK | wx.ICON_ERROR)
+			return
+		blockingError, warnings = self._collectShortcutWarnings(gestureName, self._currentAppNameFilter())
+		if blockingError:
+			gui.messageBox(blockingError, ERROR_CAPTION, wx.OK | wx.ICON_ERROR)
+			return
+		if warnings:
+			# Translators: Prompt asking whether to keep a shortcut despite non-blocking overlap warnings.
+			prompt = "\n\n".join(warnings) + "\n\n" + _("Use this shortcut anyway?")
+			if gui.messageBox(prompt, CONFIRM_CAPTION, wx.YES_NO | wx.ICON_QUESTION) != wx.YES:
 				return
-			if gestureKey(gestureName) in self.getReservedGestures():
-				gui.messageBox(
-					# Translators: Error shown when the captured shortcut is one of the add-on's own commands.
-					_("This shortcut is reserved for instant Access."),
-					ERROR_CAPTION,
-					wx.OK | wx.ICON_ERROR,
-				)
-				dialog.Destroy()
-				return
-			if not validateGestureName(formatGestureForDisplay(gestureName)):
-				# Translators: Error shown when the captured key is not a valid NVDA gesture.
-				gui.messageBox(_("Invalid shortcut key."), ERROR_CAPTION, wx.OK | wx.ICON_ERROR)
-				dialog.Destroy()
-				return
-			self.gesture = gestureName
-			self.updateShortcutLabel()
-		dialog.Destroy()
+		self.gesture = gestureName
+		self.updateShortcutLabel()
 
 	def validate(self):
 		name = self.nameCtrl.GetValue().strip()
@@ -955,16 +1271,11 @@ class InstantAccessItemDialog(wx.Dialog):
 			excludeName=excludeName,
 		)
 		if conflictItem:
-			conflictName = conflictItem.get("name", "")
-			if appName:
-				# Translators: Error shown when an app-specific shortcut conflicts with an existing item.
-				msg = _("This shortcut is already assigned to '{name}' for this app.").format(
-					name=conflictName,
-				)
-			else:
-				# Translators: Error shown when a global shortcut conflicts with an existing item.
-				msg = _("This global shortcut is already assigned to '{name}'.").format(name=conflictName)
-			gui.messageBox(msg, ERROR_CAPTION, wx.OK | wx.ICON_ERROR)
+			gui.messageBox(
+				self._formatBlockingConflict(conflictItem, appName),
+				ERROR_CAPTION,
+				wx.OK | wx.ICON_ERROR,
+			)
 			return None
 
 		return {
@@ -974,6 +1285,7 @@ class InstantAccessItemDialog(wx.Dialog):
 			"interval": interval,
 			"stopOnError": self.stopOnErrorCheck.GetValue(),
 			"enabled": self.enabledCheck.GetValue(),
+			"keepLayerOpen": self.keepLayerOpenCheck.GetValue(),
 			"announceName": ANNOUNCE_VALUES[self.announceChoice.GetSelection()],
 			"actions": [dict(action) for action in self.actions],
 		}

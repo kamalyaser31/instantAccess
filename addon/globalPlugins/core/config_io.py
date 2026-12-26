@@ -18,6 +18,7 @@ from .constants import (
 	CONFIRM_CAPTION,
 	ANNOUNCE_VALUES,
 	DEFAULT_SETTINGS,
+	LEGACY_TEXT_SNIPPET_ACTION,
 	TEXT_SNIPPET_ACTION_VALUES,
 	TYPE_SECTIONS,
 	VERBOSITY_VALUES,
@@ -45,7 +46,7 @@ def _normalizeActionData(itemType, rawData):
 	elif itemType == "NvdaCommands" and rawData.get("commandLabel", "").strip():
 		data["commandLabel"] = rawData["commandLabel"].strip()
 	elif itemType == "TextSnippets":
-		data["action"] = rawData.get("action", TEXT_SNIPPET_ACTION_VALUES[0])
+		data["action"] = rawData.get("action", LEGACY_TEXT_SNIPPET_ACTION)
 		data["typingDelay"] = parseDelay(rawData.get("typingDelay", 0.05))
 	elif itemType == "Keystrokes":
 		data["pressDelay"] = parseDelay(rawData.get("pressDelay", 0.05))
@@ -76,6 +77,8 @@ def _normalizeItem(rawItem):
 		normalizedItem["appName"] = appName
 	if rawItem.get("enabled", True) is False:
 		normalizedItem["enabled"] = False
+	if rawItem.get("keepLayerOpen", False) is True:
+		normalizedItem["keepLayerOpen"] = True
 	if rawItem.get("announceName", ANNOUNCE_VALUES[0]) != ANNOUNCE_VALUES[0]:
 		normalizedItem["announceName"] = rawItem["announceName"]
 	return normalizedItem
@@ -114,6 +117,8 @@ def _validateConfig(rawConfig):
 			raise ValueError("Invalid stopOnError")
 		if not isinstance(item.get("enabled", True), bool):
 			raise ValueError("Invalid enabled")
+		if not isinstance(item.get("keepLayerOpen", False), bool):
+			raise ValueError("Invalid keepLayerOpen")
 		if item.get("announceName", ANNOUNCE_VALUES[0]) not in ANNOUNCE_VALUES:
 			raise ValueError("Invalid announceName")
 		actions = item.get("actions")
@@ -135,7 +140,10 @@ def _validateConfig(rawConfig):
 					raise ValueError(f"Invalid action {optionalField}")
 			if not isinstance(data.get("runAsAdmin", False), bool):
 				raise ValueError("Invalid action runAsAdmin")
-			if itemType == "TextSnippets" and data.get("action", "type") not in TEXT_SNIPPET_ACTION_VALUES:
+			if (
+				itemType == "TextSnippets"
+				and data.get("action", LEGACY_TEXT_SNIPPET_ACTION) not in TEXT_SNIPPET_ACTION_VALUES
+			):
 				raise ValueError("Invalid snippet action")
 			for timingField in ("typingDelay", "pressDelay"):
 				if timingField in data:

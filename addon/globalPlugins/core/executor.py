@@ -14,11 +14,16 @@ import ui
 import webbrowser
 import wx
 
+from .constants import LEGACY_TEXT_SNIPPET_ACTION
 from .nvda_commands import executeNvdaCommand
 from .timing import parseDelay
 from .placeholders import (
+	actionNeedsCaretNeighbors,
+	applyDateBoundarySpacing,
 	captureContextSnapshot,
 	findOnPath,
+	formatSnippetForTarget,
+	getCaretNeighbors,
 	itemNeedsContext,
 	substitutePlaceholders,
 	validateItemContext,
@@ -34,8 +39,18 @@ except Exception:
 
 
 PASTE_SETTLE_SECONDS = 0.3
+CLIPBOARD_RETRY_COUNT = 3
+CLIPBOARD_RETRY_DELAY_SECONDS = 0.025
+ERROR_FILE_NOT_FOUND = 2
+ERROR_PATH_NOT_FOUND = 3
+ERROR_ACCESS_DENIED = 5
+ERROR_BAD_EXE_FORMAT = 193
+ERROR_ELEVATION_REQUIRED = 740
+ERROR_NO_ASSOCIATION = 1155
 ERROR_CANCELLED = 1223
 CONTEXT_TIMEOUT_SECONDS = 5
+# Closing/attaching punctuation that should not get an automatic leading space when chaining snippets.
+_NO_LEADING_SPACE_CHARS = frozenset(".,;:!?)]}،؛؟»”’")
 
 
 def _isCancelled(cancelEvent):
@@ -51,14 +66,40 @@ def _wait(delay, cancelEvent=None):
 	return True
 
 
-def _captureContextOnMainThread(cancelEvent, timeout=CONTEXT_TIMEOUT_SECONDS):
+def _runOnGuiThread(func, *args, cancelEvent=None, timeout=CONTEXT_TIMEOUT_SECONDS):
+	"""Execute *func* on the GUI thread and return its result, propagating any exception."""
+	if wx.IsMainThread():
+		return func(*args)
+	done = threading.Event()
+	outcome = []
+	failure = []
+
+	def invoke():
+		try:
+			outcome.append(func(*args))
+		except Exception as exc:
+			failure.append(exc)
+		finally:
+			done.set()
+
+	wx.CallAfter(invoke)
+	deadline = time.monotonic() + timeout
+	while not done.wait(0.05):
+		if _isCancelled(cancelEvent) or time.monotonic() >= deadline:
+			raise TimeoutError("Timed out waiting for GUI thread")
+	if failure:
+		raise failure[0]
+	return outcome[0]
+
+
+def _captureContextOnMainThread(cancelEvent, item=None, timeout=CONTEXT_TIMEOUT_SECONDS):
 	"""NVDA objects and COM belong to the main thread, so the worker waits for the snapshot."""
 	done = threading.Event()
 	snapshot = {}
 
 	def capture():
 		try:
-			snapshot.update(captureContextSnapshot())
+			snapshot.update(captureContextSnapshot(item) if item is not None else captureContextSnapshot())
 		finally:
 			done.set()
 
@@ -123,7 +164,7 @@ class ExecutionQueue:
 			self._runCancelEvent = threading.Event()
 			return True
 
-	def submit(self, item, preDelay=0, announce=True):
+	def submit(self, item, preDelay=0, announce=True, chainState=None):
 		with self._lock:
 			if self.cancelEvent.is_set():
 				return None
@@ -135,7 +176,12 @@ class ExecutionQueue:
 			runCancel = self._runCancelEvent
 			try:
 				future = self._executor.submit(
-					self._run, copy.deepcopy(item), parseDelay(preDelay), announce, runCancel
+					self._run,
+					copy.deepcopy(item),
+					parseDelay(preDelay),
+					announce,
+					runCancel,
+					chainState,
 				)
 			except Exception:
 				self._busyCount -= 1
@@ -160,7 +206,7 @@ class ExecutionQueue:
 					# Translators: Announced when an item stopped because of an unexpected error.
 					queueMessage(_("Error: Could not run the item"))
 
-	def _run(self, item, preDelay, announce=True, runCancel=None):
+	def _run(self, item, preDelay, announce=True, runCancel=None, chainState=None):
 		cancelEvent = (
 			_RunCancelWatcher(self.cancelEvent, runCancel)
 			if runCancel is not None
@@ -168,11 +214,13 @@ class ExecutionQueue:
 		)
 		if not _wait(preDelay, cancelEvent):
 			return False
-		context = _captureContextOnMainThread(cancelEvent) if itemNeedsContext(item) else {}
+		context = _captureContextOnMainThread(cancelEvent, item=item) if itemNeedsContext(item) else {}
 		if _isCancelled(cancelEvent):
 			return False
 		if announce and item.get("name"):
 			queueMessage(item["name"])
+		if chainState is not None:
+			return executeInstantItem(item, cancelEvent, context=context, chainState=chainState)
 		return executeInstantItem(item, cancelEvent, context=context)
 
 	def shutdown(self):
@@ -230,6 +278,23 @@ def expandPath(rawPath):
 	return os.path.expandvars(os.path.expanduser(cleaned))
 
 
+def isShellTarget(path):
+	"""True for virtual Windows shell targets (shell:... and custom URI schemes like ms-settings: or tel:)."""
+	cleaned = (path or "").strip().strip("'\"")
+	if not cleaned:
+		return False
+	if cleaned.lower().startswith("shell:"):
+		return True
+	# Reject bare host:port addresses (localhost:8080, example.com:8080/page) and Windows drive letters (C:\).
+	if re.match(r"^(?:localhost|[^:/\\]+\.[^:/\\]+):\d+(?:/|$)", cleaned, re.IGNORECASE):
+		return False
+	return bool(re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]+:", cleaned))
+
+
+def _usesShellLaunch(path):
+	return isShellTarget(path) or (path or "").lower().endswith((".lnk", ".appref-ms"))
+
+
 def queueMessage(message):
 	"""Queue a message to be displayed on the main thread."""
 	if message:
@@ -237,12 +302,64 @@ def queueMessage(message):
 
 
 def setClipboardText(text):
-	"""Copy text to the clipboard with NVDA's API. Returns True on success."""
+	"""Copy text to the clipboard on the GUI thread; retries only when called off the main thread."""
+	attempts = 1 if wx.IsMainThread() else CLIPBOARD_RETRY_COUNT
+	for attempt in range(attempts):
+		try:
+			if _runOnGuiThread(lambda: api.copyToClip(text, notify=False)):
+				return True
+		except Exception as e:
+			if attempt == attempts - 1:
+				log.error("instantAccess: Error setting clipboard text: %s", e)
+				return False
+		if attempt < attempts - 1:
+			time.sleep(CLIPBOARD_RETRY_DELAY_SECONDS)
+	return False
+
+
+def suppressModifierMenu():
+	"""Suppress Windows Start/system menu activation when capturing Alt or Win keys."""
+	if keyboard is None:
+		return
 	try:
-		return bool(api.copyToClip(text, notify=False))
+		keyboard.suppress_modifier_menu()
 	except Exception as e:
-		log.error("instantAccess: Error setting clipboard text: %s", e)
-		return False
+		log.debugWarning("instantAccess: Could not suppress modifier menu: %s", e)
+
+
+def _formatOsErrorReason(exc):
+	"""Return a concise, spoken reason for a Windows or OS launch error."""
+	winerror = getattr(exc, "winerror", None)
+	# Translators: Short failure reason spoken when a path or target does not exist.
+	notFoundReason = _("the path does not exist")
+	reasons = {
+		ERROR_FILE_NOT_FOUND: notFoundReason,
+		ERROR_PATH_NOT_FOUND: notFoundReason,
+		# Translators: Short failure reason spoken when Windows denies access.
+		ERROR_ACCESS_DENIED: _("access denied"),
+		# Translators: Short failure reason spoken when a program requires administrator rights.
+		ERROR_ELEVATION_REQUIRED: _("administrator permission is required"),
+		# Translators: Short failure reason spoken when no app is associated with a file type.
+		ERROR_NO_ASSOCIATION: _("no application is associated with this file"),
+		# Translators: Short failure reason spoken when a file is not a valid Windows program.
+		ERROR_BAD_EXE_FORMAT: _("not a valid Windows application"),
+	}
+	if winerror in reasons:
+		return reasons[winerror]
+	if isinstance(exc, FileNotFoundError):
+		return reasons[ERROR_FILE_NOT_FOUND]
+	if isinstance(exc, PermissionError):
+		return reasons[ERROR_ACCESS_DENIED]
+	return (getattr(exc, "strerror", None) or str(exc) or "").strip()
+
+
+def _queueLaunchError(baseMessage, exc=None):
+	reason = _formatOsErrorReason(exc) if exc is not None else ""
+	if reason:
+		# Translators: Launch error message followed by the specific failure reason.
+		queueMessage(_("{error}: {reason}").format(error=baseMessage, reason=reason))
+	else:
+		queueMessage(baseMessage)
 
 
 def isValidKeystroke(keystroke):
@@ -268,20 +385,27 @@ def addRecordedKeystroke(lines, keystroke):
 
 
 def _getClipboardText():
-	try:
-		return api.getClipData()
-	except Exception as e:
-		# The clipboard holds no text, which is normal for an image or an empty clipboard.
-		log.debugWarning("instantAccess: No clipboard text to restore: %s", e)
-		return ""
+	attempts = 1 if wx.IsMainThread() else CLIPBOARD_RETRY_COUNT
+	for attempt in range(attempts):
+		try:
+			return _runOnGuiThread(api.getClipData)
+		except Exception as e:
+			if attempt == attempts - 1:
+				# The clipboard holds no text, which is normal for an image or an empty clipboard.
+				log.debugWarning("instantAccess: No clipboard text to restore: %s", e)
+				return ""
+			time.sleep(CLIPBOARD_RETRY_DELAY_SECONDS)
+	return ""
 
 
-def _executeTextSnippet(path, action, typingDelay=0.05, cancelEvent=None):
-	"""Execute a text snippet action (type, copy, or paste). Returns True on success."""
-	text = path or ""
-	action = (action or "type").strip().lower()
+def _executeTextSnippet(action, text, cancelEvent=None, newlineHotkey="\n"):
+	"""Execute a text snippet action (paste, type, or copy). Returns True on success."""
+	text = text or ""
+	mode = (
+		action.get("textAction", LEGACY_TEXT_SNIPPET_ACTION) or LEGACY_TEXT_SNIPPET_ACTION
+	).strip().lower()
 	try:
-		typingDelay = parseDelay(typingDelay)
+		typingDelay = parseDelay(action.get("typingDelay", 0.05))
 	except (ValueError, TypeError):
 		# Translators: Announced when a stored typing delay is invalid.
 		queueMessage(_("Typing delay must be a valid number."))
@@ -293,14 +417,14 @@ def _executeTextSnippet(path, action, typingDelay=0.05, cancelEvent=None):
 		queueMessage(_("Error: Text snippet is empty"))
 		return False
 
-	if action == "copy":
+	if mode == "copy":
 		if not setClipboardText(text):
 			# Translators: Announced when the snippet text could not be copied to the clipboard.
 			queueMessage(_("Error: Could not copy text snippet"))
 			return False
 		return True
 
-	if action == "paste":
+	if mode == "paste":
 		if keyboard is None:
 			# Translators: Announced when simulated key presses are unavailable.
 			queueMessage(_("Error: Keyboard library is not available"))
@@ -311,9 +435,13 @@ def _executeTextSnippet(path, action, typingDelay=0.05, cancelEvent=None):
 			queueMessage(_("Error: Could not copy text snippet"))
 			return False
 		try:
+			keyboard.wait_modifiers_released(cancel_event=cancelEvent)
 			if _isCancelled(cancelEvent):
 				return False
-			keyboard.send("ctrl+v")
+			try:
+				keyboard.send("ctrl+v")
+			finally:
+				keyboard.release_stuck_modifiers()
 			if previousText:
 				# The target app reads the clipboard after the key press returns, even when cancelled.
 				_wait(PASTE_SETTLE_SECONDS)
@@ -333,7 +461,15 @@ def _executeTextSnippet(path, action, typingDelay=0.05, cancelEvent=None):
 		queueMessage(_("Error: Keyboard library is not available"))
 		return False
 	try:
-		return keyboard.write(text, delay=typingDelay, cancel_event=cancelEvent) is not False
+		keyboard.wait_modifiers_released(cancel_event=cancelEvent)
+		if _isCancelled(cancelEvent):
+			return False
+		return (
+			keyboard.write(
+				text, delay=typingDelay, cancel_event=cancelEvent, newline_hotkey=newlineHotkey
+			)
+			is not False
+		)
 	except Exception as e:
 		log.error("instantAccess: Error typing text snippet: %s", e)
 		# Translators: Announced when typing a snippet failed.
@@ -371,6 +507,7 @@ def _sendKeystrokeSequence(keys_text, pressDelay, cancelEvent=None):
 	Returns True on success, False on failure.
 	"""
 	pressDelay = parseDelay(pressDelay)
+	keyboard.wait_modifiers_released(cancel_event=cancelEvent)
 	lines = keys_text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
 	for raw_line in lines:
 		line = raw_line.strip()
@@ -381,7 +518,7 @@ def _sendKeystrokeSequence(keys_text, pressDelay, cancelEvent=None):
 			if _isCancelled(cancelEvent):
 				return False
 			try:
-				keyboard.send(hotkey)
+				keyboard.send(hotkey, through_nvda=True)
 			except Exception as e:
 				log.error("instantAccess: Keystroke send failed for '%s': %s", hotkey, e)
 				queueMessage(
@@ -394,7 +531,28 @@ def _sendKeystrokeSequence(keys_text, pressDelay, cancelEvent=None):
 	return True
 
 
-def executeInstantAction(action, cancelEvent=None, context=None):
+def _resolveTextSnippet(action, context=None, prependChainSpace=False):
+	path = action.get("path", "")
+	textAction = action.get("textAction", LEGACY_TEXT_SNIPPET_ACTION)
+	snippet = substitutePlaceholders(path, context=context, getClipboardFn=_getClipboardText, encoding="raw")
+	normalizedAction = (textAction or LEGACY_TEXT_SNIPPET_ACTION).strip().lower()
+	if normalizedAction != "copy":
+		snippet = applyDateBoundarySpacing(path, snippet, context=context)
+	snippet, newlineHotkey = formatSnippetForTarget(
+		snippet, context=context, textAction=normalizedAction
+	)
+	if (
+		normalizedAction != "copy"
+		and prependChainSpace
+		and snippet
+		and not snippet[0].isspace()
+		and snippet[0] not in _NO_LEADING_SPACE_CHARS
+	):
+		snippet = " " + snippet
+	return snippet, newlineHotkey, normalizedAction
+
+
+def executeInstantAction(action, cancelEvent=None, context=None, prependChainSpace=False, chainTracker=None):
 	"""Execute a single instant action based on its type. Returns True on success, False on failure.
 
 	*action* is a dict with keys: type, path, arguments, textAction, typingDelay, pressDelay.
@@ -405,8 +563,6 @@ def executeInstantAction(action, cancelEvent=None, context=None):
 	path = action.get("path", "")
 	arguments = action.get("arguments", "")
 	runAsAdmin = action.get("runAsAdmin", False)
-	textAction = action.get("textAction", "type")
-	typingDelay = action.get("typingDelay", 0.05)
 	pressDelay = action.get("pressDelay", 0.05)
 
 	if itemType == "Websites":
@@ -422,21 +578,26 @@ def executeInstantAction(action, cancelEvent=None, context=None):
 		try:
 			if webbrowser.open(url):
 				return True
-			# Translators: Announced when the browser could not open the address.
-			queueMessage(_("Error: Could not open the website"))
+			# Translators: Announced when no browser could open the address.
+			queueMessage(_("Error: Could not open the website: no web browser handled the address"))
 			return False
 		except Exception as e:
 			log.error("instantAccess: Error opening website: %s", e)
-			# Translators: Announced when opening the address raised an error.
-			queueMessage(_("Error: Could not open the website"))
+			# Translators: Announced when opening an address raised an error.
+			_queueLaunchError(_("Error: Could not open the website"), e)
 			return False
 
 	if itemType == "NvdaCommands":
 		return _executeNvdaAction((path or "").strip(), cancelEvent)
 
 	if itemType == "TextSnippets":
-		snippet = substitutePlaceholders(path, context=context, getClipboardFn=_getClipboardText, encoding="raw")
-		return _executeTextSnippet(snippet, textAction, typingDelay=typingDelay, cancelEvent=cancelEvent)
+		snippet, newlineHotkey, normalizedAction = _resolveTextSnippet(
+			action, context=context, prependChainSpace=prependChainSpace
+		)
+		succeeded = _executeTextSnippet(action, snippet, cancelEvent=cancelEvent, newlineHotkey=newlineHotkey)
+		if succeeded and chainTracker is not None and normalizedAction != "copy" and snippet:
+			chainTracker["lastText"] = snippet
+		return succeeded
 
 	if itemType == "Keystrokes":
 		if keyboard is None:
@@ -450,16 +611,28 @@ def executeInstantAction(action, cancelEvent=None, context=None):
 			return False
 		return _sendKeystrokeSequence(keys_text, pressDelay, cancelEvent)
 
-	resolvedPath = expandPath(path or "")
+	rawTarget = (path or "").strip().strip("'\"")
+	shellTarget = itemType == "Programs" and isShellTarget(rawTarget)
+	resolvedPath = rawTarget if shellTarget else expandPath(path or "")
 	if not resolvedPath:
-		# Translators: Announced when the path of an action is empty.
-		queueMessage(_("Error: File not found"))
+		emptyMessages = {
+			# Translators: Announced when a folder action has no path.
+			"Folders": _("Error: Folder path is empty"),
+			# Translators: Announced when a program action has no path.
+			"Programs": _("Error: Program path is empty"),
+		}
+		# Translators: Announced when a file action has no path.
+		queueMessage(emptyMessages.get(itemType, _("Error: File path is empty")))
 		return False
 
 	if itemType in ("Folders", "Files"):
 		if not os.path.exists(resolvedPath):
-			# Translators: Announced when the folder or file of an action does not exist.
-			queueMessage(_("Error: File not found"))
+			if itemType == "Folders":
+				# Translators: Announced when the folder of an action does not exist.
+				queueMessage(_("Error: Folder not found"))
+			else:
+				# Translators: Announced when the file of an action does not exist.
+				queueMessage(_("Error: File not found"))
 			return False
 		try:
 			os.startfile(resolvedPath)
@@ -468,30 +641,42 @@ def executeInstantAction(action, cancelEvent=None, context=None):
 			log.error("instantAccess: Error opening %s: %s", itemType, e)
 			if itemType == "Folders":
 				# Translators: Announced when a folder could not be opened.
-				queueMessage(_("Error: Could not open the item"))
+				base = _("Error: Could not open the folder")
 			else:
 				# Translators: Announced when a file could not be opened.
-				queueMessage(_("Error: Could not open the file"))
+				base = _("Error: Could not open the file")
+			_queueLaunchError(base, e)
 			return False
 
 	if itemType == "Programs":
-		if not os.path.exists(resolvedPath):
+		if shellTarget and runAsAdmin:
+			# Translators: Announced when Run as administrator is enabled on a shell or Store app target.
+			queueMessage(_("Error: Shell and Store app targets cannot be run as administrator"))
+			return False
+		if not shellTarget and not os.path.exists(resolvedPath):
 			whichPath = findOnPath(resolvedPath)
 			if whichPath:
 				resolvedPath = whichPath
 			else:
 				# Translators: Announced when a program does not exist and is not on the PATH.
-				queueMessage(_("Error: File not found"))
+				queueMessage(_("Error: Program not found on disk or PATH"))
 				return False
 		try:
 			rawArgs = (arguments or "").strip()
 			argumentsText = substitutePlaceholders(
 				rawArgs, context=context, getClipboardFn=_getClipboardText, encoding="argument"
 			)
-			workingDir = os.path.dirname(resolvedPath) or None
+			usesShell = _usesShellLaunch(resolvedPath)
+			# Preserve a .lnk shortcut's own configured working directory instead of forcing the Start Menu folder.
+			workingDir = None if usesShell else (os.path.dirname(resolvedPath) or None)
 			is_batch = resolvedPath.lower().endswith((".bat", ".cmd"))
 			if runAsAdmin:
 				os.startfile(resolvedPath, "runas", argumentsText, workingDir)
+			elif usesShell:
+				if argumentsText:
+					os.startfile(resolvedPath, "open", argumentsText, None)
+				else:
+					os.startfile(resolvedPath)
 			elif is_batch:
 				# cmd.exe needs its own outer quoting; arguments remain a command-line string.
 				systemRoot = os.environ.get("SystemRoot", os.environ.get("windir", r"C:\Windows"))
@@ -514,13 +699,13 @@ def executeInstantAction(action, cancelEvent=None, context=None):
 				return True
 			log.error("instantAccess: Error starting program: %s", e)
 			# Translators: Announced when a program failed to start.
-			queueMessage(_("Error: Could not start the program"))
+			_queueLaunchError(_("Error: Could not start the program"), e)
 			return False
 
 	return False
 
 
-def executeInstantItem(item, cancelEvent=None, context=None):
+def executeInstantItem(item, cancelEvent=None, context=None, chainState=None):
 	"""Execute all actions within an instant item."""
 	if not item:
 		return False
@@ -537,30 +722,79 @@ def executeInstantItem(item, cancelEvent=None, context=None):
 		# Translators: Announced when the stored interval between actions is invalid.
 		queueMessage(_("Interval must be a valid number."))
 		return False
+	prependChainSpace = bool(
+		chainState and chainState.get("hasInserted") and not chainState.get("endedWithSpace")
+	)
+	chainTracker = {} if chainState is not None else None
+	brokeChain = False
 	allSucceeded = True
-	for index, action in enumerate(actions):
-		if _isCancelled(cancelEvent):
-			return False
-		try:
-			if not _wait(action.get("delay", 0.0), cancelEvent):
+	try:
+		for index, action in enumerate(actions):
+			if _isCancelled(cancelEvent):
 				return False
-			success = executeInstantAction(action, cancelEvent, context=context)
-		except TimeoutError:
-			return False
-		except Exception:
-			log.exception("instantAccess: Action %d failed for item '%s'", index, item.get("name"))
-			# Translators: Announced when an action raised an unexpected error.
-			queueMessage(_("Error: Could not run the action"))
-			success = False
-		allSucceeded = allSucceeded and success
-		if not success and stopOnError:
-			log.warning(
-				"instantAccess: Action %d failed, stopping sequence for item '%s'",
-				index,
-				item.get("name"),
+			actionType = action.get("type", "")
+			isTextInsert = (
+				actionType == "TextSnippets"
+				and (
+					action.get("textAction", LEGACY_TEXT_SNIPPET_ACTION) or LEGACY_TEXT_SNIPPET_ACTION
+				).strip().lower()
+				!= "copy"
 			)
-			return False
-		if index < len(actions) - 1 and interval > 0:
-			if not _wait(interval, cancelEvent):
+			try:
+				if not _wait(action.get("delay", 0.0), cancelEvent):
+					return False
+				actionContext = context
+				if index > 0 and actionNeedsCaretNeighbors(action):
+					refreshed = dict(context or {})
+					try:
+						refreshed.update(_runOnGuiThread(getCaretNeighbors, cancelEvent=cancelEvent))
+					except Exception:
+						pass
+					actionContext = refreshed
+				if actionType == "TextSnippets":
+					success = executeInstantAction(
+						action,
+						cancelEvent,
+						context=actionContext,
+						prependChainSpace=prependChainSpace and isTextInsert,
+						chainTracker=chainTracker,
+					)
+				else:
+					success = executeInstantAction(action, cancelEvent, context=actionContext)
+			except TimeoutError:
 				return False
-	return allSucceeded
+			except Exception:
+				log.exception("instantAccess: Action %d failed for item '%s'", index, item.get("name"))
+				# Translators: Announced when an action raised an unexpected error.
+				queueMessage(_("Error: Could not run the action"))
+				success = False
+			if isTextInsert:
+				if success:
+					prependChainSpace = False
+					brokeChain = False
+			elif actionType != "TextSnippets" and success:
+				prependChainSpace = False
+				brokeChain = True
+				if chainTracker is not None:
+					chainTracker.pop("lastText", None)
+			allSucceeded = allSucceeded and success
+			if not success and stopOnError:
+				log.warning(
+					"instantAccess: Action %d failed, stopping sequence for item '%s'",
+					index,
+					item.get("name"),
+				)
+				return False
+			if index < len(actions) - 1 and interval > 0:
+				if not _wait(interval, cancelEvent):
+					return False
+		return allSucceeded
+	finally:
+		if chainState is not None:
+			lastText = chainTracker.get("lastText") if chainTracker else None
+			if lastText:
+				chainState["hasInserted"] = True
+				chainState["endedWithSpace"] = lastText[-1].isspace()
+			elif brokeChain:
+				chainState["hasInserted"] = False
+				chainState["endedWithSpace"] = False
