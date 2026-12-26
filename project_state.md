@@ -3,7 +3,7 @@
 ## Overview
 - **Name:** instantAccess
 - **Type:** NVDA Add-on
-- **Version:** 2026.8, released on GitHub 2026-12-26 (PR #32), not yet submitted to the Add-on Store, where 2026.7 is the latest
+- **Version:** 2026.8, released on GitHub (PR #32) and accepted in the Add-on Store on 2026-12-26
 - **Repository:** https://github.com/kamalyaser31/instantAccess
 - **Target NVDA Versions:** Minimum 2024.1.0, Last Tested 2026.1
 

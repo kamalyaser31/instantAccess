@@ -1,6 +1,6 @@
 # Task: after instantAccess 2026.8
 
-Version 2026.8 is released on GitHub. The tester confirmed all live tests up to 2026-12-26 (Unigram 12.3.5, Thorium, Arabic keyboard), except these, which nobody has run:
+Version 2026.8 is released on GitHub and accepted in the Add-on Store. The tester confirmed all live tests up to 2026-12-26 (Unigram 12.3.5, Thorium, Arabic keyboard), except these, which nobody has run:
 
 - [ ] Type a two-line text in a .py file in VS Code: two lines, and nothing runs.
 - [ ] Keystrokes with right Alt (right Ctrl and `numpad5` passed).
@@ -8,7 +8,6 @@ Version 2026.8 is released on GitHub. The tester confirmed all live tests up to 
 
 Open:
 
-- [ ] Submit 2026.8 to the Add-on Store, after showing Kamal the details.
 - [ ] zh_CN: 2026.8 has 14 fuzzy and 20 untranslated strings, and the guide changed; ask Cary Rowen for an update.
 
 Next release:
